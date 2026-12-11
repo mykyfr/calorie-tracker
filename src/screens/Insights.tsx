@@ -1,23 +1,57 @@
 /**
- * Maintenance estimate and target. (Charts and weekly summaries: stage 4.)
+ * Insights: maintenance estimate (now and over time), target, intake vs target,
+ * and weekly summaries.
  */
-import type { ISODate } from '../core/dates';
+import { useState } from 'preact/hooks';
+import { addDays, formatShortUK, formatUK, type ISODate } from '../core/dates';
+import { weeklySummaries } from '../core/summary';
 import { formatWeight, formatWeightChange } from '../core/units';
 import { db } from '../data/db';
-import { computeSnapshot } from '../data/estimate';
+import { computeHistory } from '../data/estimate';
 import type { Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { Card, Explainer } from '../ui/components';
+import { TimeChart } from '../ui/Chart';
+import { Card, Explainer, Segmented } from '../ui/components';
 import { kcal } from '../ui/format';
 
 const GOAL_TEXT = { gain: 'Gain', lose: 'Lose', maintain: 'Maintain' };
+export const COLORS = { blue: '#338ced', orange: '#e76624', grey: '#94a3b8' };
+export type RangeDays = '30' | '90' | '365';
+export const RANGE_OPTIONS: { value: RangeDays; label: string }[] = [
+  { value: '30', label: '30 days' },
+  { value: '90', label: '90 days' },
+  { value: '365', label: '1 year' },
+];
 
 export function Insights(props: { today: ISODate; settings: Settings }) {
   const { today, settings } = props;
-  const snap = useLive(() => computeSnapshot(db, today, settings), [today, settings], undefined);
-  if (!snap) return <main class="page"><h1>Insights</h1></main>;
+  const [range, setRange] = useState<RangeDays>('30');
+  const firstDay = useLive(async () => (await db.goals.orderBy('startDate').first())?.startDate ?? today, [today], today);
+  const rangeStart = addDays(today, -(Number(range) - 1));
+  const from = firstDay > rangeStart ? firstDay : rangeStart;
+  // Weekly summaries look back 8 weeks regardless of the chart range.
+  const histFrom = from < addDays(today, -56) ? from : addDays(today, -56) < firstDay ? firstDay : addDays(today, -56);
+  const hist = useLive(() => computeHistory(db, histFrom, today, settings), [histFrom, today, settings], undefined);
+  if (!hist) return <main class="page"><h1>Insights</h1></main>;
+
+  const { snapshots, data } = hist;
+  const snap = snapshots[snapshots.length - 1]!;
   const { estimate: e, target, goal } = snap;
   const unit = settings.weightUnit;
+  const inChart = snapshots.filter((s) => s.asOf >= from);
+  const byDate = new Map(snapshots.map((s) => [s.asOf, s]));
+  const weeks = weeklySummaries({
+    today,
+    weeks: 8,
+    days: data.days,
+    weighIns: data.weighIns,
+    trend: data.trend,
+    dayInfo: (d) => {
+      const s = byDate.get(d);
+      return s && { target: s.target?.kcal, maintenance: s.estimate.kcal };
+    },
+  }).filter((w) => w.weekEnd >= firstDay);
+  const intakeDays = data.days.filter((d) => d.date >= from && d.kcal > 0);
 
   return (
     <main class="page">
@@ -28,9 +62,7 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
         <div>
           80% range: {kcal(e.low)}–{kcal(e.high)} · <span class={`conf ${e.confidence}`}>{e.confidence} confidence</span>
         </div>
-        <div class="bar-split" aria-label="Share of estimate from your data">
-          <div style={{ width: `${Math.round(e.dataWeight * 100)}%` }} />
-        </div>
+        <div class="bar-split" aria-hidden="true"><div style={{ width: `${Math.round(e.dataWeight * 100)}%` }} /></div>
         <div class="muted">
           {Math.round(e.dataWeight * 100)}% from your data, {100 - Math.round(e.dataWeight * 100)}% from the starting
           formula ({kcal(e.formula.kcal)})
@@ -40,22 +72,81 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
 
       {goal && target && (
         <Card>
-          <div class="muted">
-            Goal: {GOAL_TEXT[goal.type]}
-            {goal.type !== 'maintain' && ` ${goal.weeklyRateKg} kg/week`}
-          </div>
+          <div class="muted">Goal: {GOAL_TEXT[goal.type]}{goal.type !== 'maintain' && ` ${goal.weeklyRateKg} kg/week`}</div>
           <div class="big">{kcal(target.kcal)} kcal/day</div>
           <div class="muted">
             {target.dailyDelta === 0 ? 'Maintenance' : `${target.dailyDelta > 0 ? '+' : '−'}${kcal(Math.abs(target.dailyDelta))} kcal/day vs maintenance`}
             {target.proteinG ? ` · protein ${Math.round(target.proteinG)} g` : ''}
           </div>
+          <p class="muted">
+            Set from the estimate on {formatShortUK(snap.targetBasisDate!)} ({kcal(snap.targetBasisKcal)}). Your target is
+            recalculated every Monday so it doesn't jump around day to day.
+          </p>
           {target.warnings.map((w) => <p class={`warning ${w.level}`}>{w.message}</p>)}
         </Card>
       )}
 
+      <Segmented options={RANGE_OPTIONS} value={range} onChange={setRange} />
+
+      <Card>
+        <h2>Maintenance estimate over time</h2>
+        <TimeChart
+          title="Maintenance estimate over time"
+          from={from}
+          to={today}
+          format={(v) => `${kcal(v)} kcal`}
+          axisFormat={(v) => kcal(v)}
+          layers={[
+            { kind: 'band', id: 'range', label: '80% range', color: COLORS.blue, points: inChart.map((s) => ({ date: s.asOf, low: s.estimate.low, high: s.estimate.high })) },
+            { kind: 'line', id: 'est', label: 'Estimate', color: COLORS.blue, points: inChart.map((s) => ({ date: s.asOf, value: s.estimate.kcal })) },
+          ]}
+        />
+        <p class="muted">The range narrows as your data builds up. Early on it's mostly the formula.</p>
+      </Card>
+
+      <Card>
+        <h2>Intake vs target</h2>
+        <TimeChart
+          title="Daily intake vs target"
+          from={from}
+          to={today}
+          zero
+          format={(v) => `${kcal(v)} kcal`}
+          axisFormat={(v) => kcal(v)}
+          empty="Log some food to see this chart."
+          layers={[
+            { kind: 'bars', id: 'intake', label: 'Intake', hollowLabel: 'Not complete', color: COLORS.blue,
+              points: intakeDays.map((d) => ({ date: d.date, value: d.kcal, hollow: !d.complete })) },
+            { kind: 'step', id: 'target', label: 'Target', color: COLORS.orange,
+              points: inChart.filter((s) => s.target).map((s) => ({ date: s.asOf, value: s.target!.kcal })) },
+          ]}
+        />
+      </Card>
+
+      <Card>
+        <h2>Weekly summary</h2>
+        {weeks.map((w) => (
+          <div class="week">
+            <div class="week-head">
+              <strong>{formatShortUK(w.weekStart).slice(4)} – {formatShortUK(w.weekEnd).slice(4)}</strong>
+              <span class="muted">{w.weekEnd === today && w.daysElapsed < 7 ? 'this week so far' : ''}</span>
+            </div>
+            <div class="week-grid">
+              <div><strong>{w.avgIntake !== undefined ? kcal(w.avgIntake) : '–'}</strong><span class="muted">avg kcal{w.avgTarget ? ` (target ${kcal(w.avgTarget)})` : ''}</span></div>
+              <div><strong>{w.trendChangeKg !== undefined ? formatWeightChange(w.trendChangeKg, unit) : '–'}</strong><span class="muted">trend change</span></div>
+              <div><strong>{w.completeDays}/{w.daysElapsed}</strong><span class="muted">days complete</span></div>
+              <div><strong>{w.avgProtein !== undefined ? `${Math.round(w.avgProtein)} g` : '–'}</strong><span class="muted">avg protein</span></div>
+              <div><strong>{w.weighIns}</strong><span class="muted">weigh-ins</span></div>
+              <div><strong>{w.trendEnd !== undefined ? formatWeight(w.trendEnd, unit) : '–'}</strong><span class="muted">trend weight</span></div>
+            </div>
+          </div>
+        ))}
+        {weeks.length === 0 && <p class="muted">Your first week will appear here.</p>}
+      </Card>
+
       {e.observed && (
         <Card>
-          <h2>From your data</h2>
+          <h2>From your data (last {settings.windowDays} days)</h2>
           <table class="nutri-table">
             <tbody>
               <tr><td>Average intake (complete days)</td><td class="num">{kcal(e.observed.intakeMean)} kcal</td></tr>
@@ -70,6 +161,7 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
       <Card>
         <div class="muted">Body weight used</div>
         <div>{formatWeight(snap.weightKg, unit)} {snap.weightFromTrend ? '(trend)' : '(from setup, until you weigh in)'}</div>
+        <div class="muted">Tracking since {formatUK(firstDay)}</div>
       </Card>
 
       <Explainer title="How is this worked out?">

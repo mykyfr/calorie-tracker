@@ -14,8 +14,8 @@ describe('database', () => {
     await db.days.put({ date: '2026-12-10', complete: true, tags: ['high-salt'] });
     const data = await db.dayData('2026-12-01', '2026-12-31');
     expect(data).toEqual([
-      { date: '2026-12-10', kcal: 1400, complete: true, tags: ['high-salt'] },
-      { date: '2026-12-11', kcal: 600, complete: false, tags: [] },
+      { date: '2026-12-10', kcal: 1400, protein: 40, complete: true, tags: ['high-salt'] },
+      { date: '2026-12-11', kcal: 600, protein: 0, complete: false, tags: [] },
     ]);
   });
 

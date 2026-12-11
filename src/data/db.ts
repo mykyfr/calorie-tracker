@@ -67,9 +67,15 @@ export class TrackerDB extends Dexie {
     const grouped = new Map<string, LogEntry[]>();
     for (const e of entries) grouped.set(e.date, [...(grouped.get(e.date) ?? []), e]);
     for (const [date, list] of grouped) {
-      const kcal = sumNutrients(list.map((e) => e.nutrients)).kcal ?? 0;
+      const totals = sumNutrients(list.map((e) => e.nutrients));
       const existing = byDate.get(date);
-      byDate.set(date, { date, kcal, complete: existing?.complete ?? false, tags: existing?.tags ?? [] });
+      byDate.set(date, {
+        date,
+        kcal: totals.kcal ?? 0,
+        protein: totals.protein ?? 0,
+        complete: existing?.complete ?? false,
+        tags: existing?.tags ?? [],
+      });
     }
     return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
   }

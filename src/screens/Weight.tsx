@@ -1,6 +1,5 @@
 /**
- * Weigh-ins: enter today's weight, see the smoothed trend, and the history.
- * (Trend vs raw chart: stage 4.)
+ * Weigh-ins: enter today's weight, see the smoothed trend (chart and numbers), and the history.
  */
 import { useState } from 'preact/hooks';
 import { addDays, formatShortUK, type ISODate } from '../core/dates';
@@ -10,7 +9,10 @@ import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { Settings, WeighIn } from '../data/types';
 import { useLive } from '../hooks';
-import { Card, Explainer, UKDateField } from '../ui/components';
+import { Card, Explainer, Segmented, UKDateField } from '../ui/components';
+import { TimeChart } from '../ui/Chart';
+import { COLORS, RANGE_OPTIONS, type RangeDays } from './Insights';
+import { formatShortUK as fmtShort } from '../core/dates';
 import { WeightField } from '../ui/WeightField';
 
 export function Weight(props: { today: ISODate; settings: Settings }) {
@@ -20,6 +22,11 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
   const trend = computeTrend(all);
   const todays = all.find((w) => w.date === today);
   const [editing, setEditing] = useState<ISODate | undefined>(undefined);
+  const [range, setRange] = useState<RangeDays>('30');
+  const [showAll, setShowAll] = useState(false);
+  const rangeStart = addDays(today, -(Number(range) - 1));
+  const chartFrom = all[0] && all[0].date > rangeStart ? all[0].date : rangeStart;
+  const fmt = (v: number) => formatWeight(v, unit);
 
   const latest = trend[trend.length - 1];
   const weekAgo = trendOn(trend, addDays(today, -7));
@@ -46,6 +53,25 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
           {weekAgo !== undefined && (
             <div>{formatWeightChange(latest.trend - weekAgo, unit)} over the last 7 days</div>
           )}
+        </Card>
+      )}
+
+      {trend.length >= 2 && (
+        <Card>
+          <h2>Trend vs scale</h2>
+          <Segmented options={RANGE_OPTIONS} value={range} onChange={setRange} />
+          <TimeChart
+            title="Trend weight vs scale weight"
+            from={chartFrom}
+            to={today}
+            format={fmt}
+            axisFormat={(v) => (unit === 'kg' ? v.toFixed(1) : fmt(v).replace(/ lb$/, ''))}
+            layers={[
+              { kind: 'dots', id: 'raw', label: 'Scale', color: COLORS.grey, points: trend.map((p) => ({ date: p.date, value: p.raw })) },
+              { kind: 'line', id: 'trend', label: 'Trend', color: COLORS.blue, points: trend.map((p) => ({ date: p.date, value: p.trend })) },
+            ]}
+          />
+          {latest && <p class="muted">Latest: scale {fmt(latest.raw)}, trend {fmt(latest.trend)} ({fmtShort(latest.date)}).</p>}
         </Card>
       )}
 
@@ -80,7 +106,7 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
             <tr><th>Date</th><th class="num">Scale</th><th class="num">Trend</th></tr>
           </thead>
           <tbody>
-            {[...trend].reverse().slice(0, 60).map((p) => (
+            {[...trend].reverse().slice(0, showAll ? undefined : 14).map((p) => (
               <tr onClick={() => setEditing(p.date)}>
                 <td>{formatShortUK(p.date)}</td>
                 <td class="num">{formatWeight(p.raw, unit)}</td>
@@ -89,6 +115,9 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
             ))}
           </tbody>
         </table>
+        {!showAll && trend.length > 14 && (
+          <button class="btn ghost block" onClick={() => setShowAll(true)}>Show all {trend.length} weigh-ins</button>
+        )}
       </Card>
     </main>
   );

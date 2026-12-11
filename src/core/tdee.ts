@@ -74,6 +74,8 @@ export interface DayData {
   kcal: number;
   complete: boolean;
   tags?: DayTag[];
+  /** Total protein logged (g). Not used by the algorithm; carried for summaries. */
+  protein?: number;
 }
 
 export interface TdeeConfig {

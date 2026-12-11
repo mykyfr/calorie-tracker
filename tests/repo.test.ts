@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { TrackerDB } from '../src/data/db';
 import { Repo } from '../src/data/repo';
-import { computeSnapshot } from '../src/data/estimate';
+import { computeHistory, computeSnapshot } from '../src/data/estimate';
 import { exportBackup, restoreBackup, validateBackup } from '../src/data/backup';
 import { addDays } from '../src/core/dates';
 import type { Food } from '../src/data/types';
@@ -123,6 +123,36 @@ describe('snapshot (estimate + target from stored data)', () => {
     const s = (await computeSnapshot(db, addDays(start, 34)))!;
     expect(Math.abs(s.estimate.kcal - 2800)).toBeLessThan(60);
     expect(s.weightFromTrend).toBe(true);
+  });
+});
+
+describe('weekly target', () => {
+  it('target only changes on Mondays (or when the goal changes), even as the estimate moves', async () => {
+    const { db, repo } = fresh();
+    await repo.saveProfile({ sex: 'male', birthDate: '2005-06-01', heightCm: 177.8, activityFactor: 1.55, startWeightKg: 63 });
+    const start = '2026-12-12'; // a Saturday
+    await repo.setGoal(start, 'gain', 0.25);
+    for (let i = 0; i < 42; i++) {
+      const date = addDays(start, i);
+      await repo.quickAdd(date, 'lunch', { kcal: 3100 });
+      await repo.setComplete(date, true);
+      await repo.saveWeighIn({ date, kg: 63 + (i * 300) / 7700 + (i % 3) * 0.2 });
+    }
+    const h = (await computeHistory(db, start, addDays(start, 41)))!;
+    // Group targets by their basis date: every day in a week shares one target.
+    const byBasis = new Map<string, Set<number>>();
+    for (const s of h.snapshots) {
+      const set = byBasis.get(s.targetBasisDate!) ?? new Set();
+      set.add(Math.round(s.target!.kcal));
+      byBasis.set(s.targetBasisDate!, set);
+    }
+    for (const [basis, targets] of byBasis) {
+      expect(targets.size, `week from ${basis}`).toBe(1);
+      expect(basis === start || new Date(basis + 'T12:00:00Z').getUTCDay() === 1).toBe(true); // goal start or Monday
+    }
+    // The daily estimate itself does move within a week.
+    const estimates = new Set(h.snapshots.slice(16, 23).map((s) => Math.round(s.estimate.kcal)));
+    expect(estimates.size).toBeGreaterThan(1);
   });
 });
 

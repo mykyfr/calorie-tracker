@@ -166,3 +166,26 @@ th.num { text-align: right; }
 .scanner-msg { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px; text-align: center;
   background: rgba(0, 0, 0, 0.55); font-size: 0.9rem; }
 .scanner-controls { margin: 8px 0; justify-content: flex-end; }
+
+/* Stage 4: charts and weekly summary */
+.chart { margin: 8px 0 0; }
+.chart-wrap { position: relative; touch-action: pan-y; }
+.chart-wrap svg { display: block; user-select: none; -webkit-user-select: none; }
+.chart-wrap svg:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
+.chart-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.key { flex: none; }
+.chart-empty { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.9rem; }
+.chart-tooltip { position: absolute; top: 0; width: 160px; background: #0b1222; border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 8px; font-size: 0.82rem; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+.tt-row { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chart-table summary { color: var(--accent); font-size: 0.85rem; cursor: pointer; margin-top: 6px; }
+.table-scroll { max-height: 260px; overflow: auto; }
+.chart-table th { font-weight: 500; color: var(--muted); font-size: 0.8rem; text-align: left; }
+.week { border-top: 1px solid var(--line); padding: 10px 0; }
+.week:first-of-type { border-top: 0; }
+.week-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
+.week-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.week-grid div { display: flex; flex-direction: column; }
+.week-grid .muted { font-size: 0.75rem; }
