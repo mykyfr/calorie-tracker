@@ -20,18 +20,18 @@ const GROUP_TITLES: Record<Exclude<NutrientGroup, 'main'>, string> = {
 };
 
 /** `foodId` = 'new' or an id. If date+meal are given, saving goes straight on to logging it. */
-export function FoodEditor(props: { foodId: string; date?: string; meal?: string }) {
+export function FoodEditor(props: { foodId: string; date?: string; meal?: string; barcode?: string }) {
   const isNew = props.foodId === 'new';
   const food = useLive(() => (isNew ? undefined : db.foods.get(Number(props.foodId))), [props.foodId], undefined);
   if (!isNew && !food) return <main class="page"><Header title="Food" back /></main>;
-  return <FoodForm key={props.foodId} food={food} date={props.date} meal={props.meal} />;
+  return <FoodForm key={props.foodId} food={food} date={props.date} meal={props.meal} barcode={props.barcode} />;
 }
 
-function FoodForm(props: { food?: Food; date?: string; meal?: string }) {
+function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: string }) {
   const existing = props.food;
   const [name, setName] = useState(existing?.name ?? '');
   const [brand, setBrand] = useState(existing?.brand ?? '');
-  const [barcode, setBarcode] = useState(existing?.barcode ?? '');
+  const [barcode, setBarcode] = useState(existing?.barcode ?? props.barcode ?? '');
   const [basis, setBasis] = useState<'100g' | 'serving'>('100g');
   const [basisGrams, setBasisGrams] = useState('');
   const [servings, setServings] = useState<{ label: string; grams: string }[]>(
@@ -70,7 +70,7 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string }) {
       ...(existing ?? { source: 'custom' as const, favourite: false }),
       name: name.trim(),
       brand: brand.trim() || undefined,
-      barcode: barcode.trim() || undefined,
+      barcode: barcode.replace(/\D/g, '') || undefined,
       per100g,
       servings: cleanServings,
     });
@@ -92,6 +92,7 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string }) {
   return (
     <main class="page">
       <Header title={existing ? 'Edit food' : 'New food'} back />
+      {existing?.source === 'off' && <p class="muted">From Open Food Facts. Your edits are kept on this phone only.</p>}
       <Card>
         <TextField label="Name" value={name} onInput={setName} placeholder="e.g. Porridge oats" autoFocus={!existing} />
         <TextField label="Brand (optional)" value={brand} onInput={setBrand} />

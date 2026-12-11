@@ -117,6 +117,12 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
                 <span class="entry-kcal">{kcal(e.nutrients.kcal ?? 0)}</span>
               </button>
             ))}
+            {list.length > 0 && (
+              <button class="link" onClick={async () => {
+                const name = prompt(`Name this meal so you can add it again in one tap`, `Usual ${meal.name.toLowerCase()}`)?.trim();
+                if (name) await repo.saveMeal({ name, items: repo.entriesToItems(list) });
+              }}>Save as meal</button>
+            )}
           </Card>
         );
       })}

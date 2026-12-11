@@ -6,15 +6,18 @@
  *   #/add/date/meal           add food or quick-add
  *   #/log/date/meal/foodId    choose amount
  *   #/entry/id                edit a diary entry
- *   #/food/new|id[/date/meal] create/edit a food
+ *   #/food/new|id[/date/meal[/barcode]]  create/edit a food
+ *   #/logrecipe/date/meal/id  choose recipe amount
+ *   #/recipe/new|id           create/edit a recipe
  *   #/nutrition/date          all nutrients for a day
  *   #/weight  #/insights
- *   #/more[/profile|foods|settings|backup]
+ *   #/more[/profile|foods|recipes|meals|settings|backup]
  */
 import { useSettings, useToday } from './hooks';
 import { useRoute } from './router';
 import { Today } from './screens/Today';
-import { AddFood, LogAmount } from './screens/AddFood';
+import { AddFood, LogAmount, LogRecipe } from './screens/AddFood';
+import { RecipeEditor, RecipesScreen, SavedMealsScreen } from './screens/Recipes';
 import { EditEntry } from './screens/EditEntry';
 import { FoodEditor } from './screens/FoodEditor';
 import { Nutrition } from './screens/Nutrition';
@@ -49,11 +52,17 @@ export function App() {
     case 'log':
       screen = isDate(a) && b && c ? <LogAmount date={a} meal={b} foodId={Number(c)} settings={settings} /> : null;
       break;
+    case 'logrecipe':
+      screen = isDate(a) && b && c ? <LogRecipe date={a} meal={b} recipeId={Number(c)} settings={settings} /> : null;
+      break;
+    case 'recipe':
+      screen = a ? <RecipeEditor recipeId={a} /> : null;
+      break;
     case 'entry':
       screen = a ? <EditEntry id={Number(a)} settings={settings} /> : null;
       break;
     case 'food':
-      screen = a ? <FoodEditor foodId={a} date={isDate(b) ? b : undefined} meal={c} /> : null;
+      screen = a ? <FoodEditor foodId={a} date={isDate(b) ? b : undefined} meal={c} barcode={route[4]} /> : null;
       break;
     case 'nutrition':
       screen = isDate(a) ? <Nutrition date={a} /> : null;
@@ -68,6 +77,8 @@ export function App() {
       screen =
         a === 'profile' ? <ProfileScreen today={today} settings={settings} />
         : a === 'foods' ? <FoodsScreen />
+        : a === 'recipes' ? <RecipesScreen />
+        : a === 'meals' ? <SavedMealsScreen />
         : a === 'settings' ? <SettingsScreen settings={settings} />
         : a === 'backup' ? <BackupScreen settings={settings} />
         : <More settings={settings} />;
@@ -76,7 +87,7 @@ export function App() {
   // Default / unknown route: today's diary. A date in the future isn't allowed.
   screen ??= <Today date={isDate(a) && section === 'today' && a <= today ? a : today} today={today} settings={settings} />;
 
-  const activeTab = TABS.some((t) => t.id === section) ? section : section === 'nutrition' || section === 'add' || section === 'log' || section === 'entry' ? 'today' : section === 'food' ? 'more' : 'today';
+  const activeTab = TABS.some((t) => t.id === section) ? section : ['nutrition', 'add', 'log', 'logrecipe', 'entry'].includes(section) ? 'today' : 'more';
 
   return (
     <>

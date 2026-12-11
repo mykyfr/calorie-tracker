@@ -20,6 +20,8 @@ export function More(props: { settings: Settings }) {
       <div class="menu">
         <button onClick={() => navigate('more', 'profile')}>Profile and goal</button>
         <button onClick={() => navigate('more', 'foods')}>My foods</button>
+        <button onClick={() => navigate('more', 'recipes')}>Recipes</button>
+        <button onClick={() => navigate('more', 'meals')}>Saved meals</button>
         <button onClick={() => navigate('more', 'settings')}>Settings</button>
         <button onClick={() => navigate('more', 'backup')}>
           Backup and restore

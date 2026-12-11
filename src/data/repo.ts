@@ -5,14 +5,16 @@
  */
 
 import { db as defaultDb, type TrackerDB } from './db';
-import type { DayRecord, Food, GoalPeriod, LogEntry, Profile, ServingSize, WeighIn } from './types';
+import type { DayRecord, Food, GoalPeriod, LogEntry, Profile, Recipe, SavedMeal, SavedMealItem, ServingSize, WeighIn } from './types';
+import type { OffFood } from './off';
 import type { ISODate } from '../core/dates';
 import type { DayTag } from '../core/tdee';
-import { scaleNutrients, type Nutrients, type NutrientId } from '../core/nutrients';
+import { scaleNutrients, sumNutrients, type Nutrients, type NutrientId } from '../core/nutrients';
 import type { GoalType } from '../core/goals';
 
-export class Repo {
-  constructor(private db: TrackerDB = defaultDb) {}
+/** Core diary, food, weight and goal actions (stage 2). Extended by `Repo` below. */
+export class CoreRepo {
+  constructor(protected db: TrackerDB = defaultDb) {}
 
   // ── Foods ────────────────────────────────────────────────────────────────
 
@@ -168,4 +170,164 @@ function cleanNutrients(n: Nutrients): Nutrients {
   return out;
 }
 
+
+// ── Stage 3: online foods, recipes, saved meals ─────────────────────────────
+
+
+/** Total nutrients of a recipe, plus any ingredients whose food no longer exists. */
+export async function recipeTotals(
+  db: TrackerDB,
+  recipe: Pick<Recipe, 'ingredients'>,
+): Promise<{ total: Nutrients; totalGrams: number; missing: number }> {
+  const foods = await db.foods.bulkGet(recipe.ingredients.map((i) => i.foodId));
+  const parts: Nutrients[] = [];
+  let missing = 0;
+  let totalGrams = 0;
+  recipe.ingredients.forEach((ing, i) => {
+    const f = foods[i];
+    totalGrams += ing.grams;
+    if (f) parts.push(scaleNutrients(f.per100g, ing.grams));
+    else missing++;
+  });
+  return { total: sumNutrients(parts), totalGrams, missing };
+}
+
+function scaleBy(n: Nutrients, factor: number): Nutrients {
+  const out: Nutrients = {};
+  for (const [k, v] of Object.entries(n) as [NutrientId, number][]) out[k] = v * factor;
+  return out;
+}
+
+/** All data actions: the core ones plus online foods, recipes and saved meals. */
+export class Repo extends CoreRepo {
+  /**
+   * Saves a food from Open Food Facts locally and returns its id. If a food with the
+   * same barcode is already saved, that one is reused (keeping any corrections you made).
+   */
+  async saveOffFood(food: OffFood): Promise<number> {
+    if (food.barcode) {
+      const existing = await this.findByBarcode(food.barcode);
+      if (existing?.id !== undefined) return existing.id;
+    }
+    return this.saveFood(food);
+  }
+
+  async findByBarcode(barcode: string): Promise<Food | undefined> {
+    const clean = barcode.replace(/\D/g, '');
+    return clean ? this.db.foods.where('barcode').equals(clean).first() : undefined;
+  }
+
+  // Recipes
+
+  async saveRecipe(recipe: Omit<Recipe, 'createdAt' | 'updatedAt'> & Partial<Pick<Recipe, 'createdAt'>>): Promise<number> {
+    const now = Date.now();
+    return this.db.recipes.put({ ...recipe, createdAt: recipe.createdAt ?? now, updatedAt: now });
+  }
+
+  async deleteRecipe(id: number): Promise<void> {
+    await this.db.recipes.delete(id);
+  }
+
+  /** Logs a recipe by portions, or by grams of the finished dish (needs cookedWeightG). */
+  async logRecipe(recipe: Recipe, date: ISODate, meal: string, amount: { portions: number } | { grams: number }): Promise<number> {
+    const { total } = await recipeTotals(this.db, recipe);
+    let factor: number;
+    let entryAmount: number;
+    let unit: LogEntry['unit'];
+    if ('portions' in amount) {
+      factor = amount.portions / recipe.servings;
+      entryAmount = amount.portions;
+      unit = 'portion';
+    } else {
+      if (!recipe.cookedWeightG) throw new Error('Set the cooked weight to log this recipe by grams.');
+      factor = amount.grams / recipe.cookedWeightG;
+      entryAmount = amount.grams;
+      unit = 'g';
+    }
+    if (recipe.id !== undefined) await this.db.recipes.update(recipe.id, { lastUsedAt: Date.now() });
+    return this.db.entries.add({
+      date,
+      meal,
+      kind: 'recipe',
+      refId: recipe.id,
+      name: recipe.name,
+      amount: entryAmount,
+      unit,
+      grams: 'grams' in amount ? amount.grams : undefined,
+      nutrients: scaleBy(total, factor),
+      createdAt: Date.now(),
+    });
+  }
+
+  // Saved meals
+
+  /** Turns diary entries into saved-meal items. */
+  entriesToItems(entries: LogEntry[]): SavedMealItem[] {
+    return entries.map((e): SavedMealItem => {
+      if (e.kind === 'food' && e.refId !== undefined && e.grams !== undefined) {
+        return {
+          kind: 'food',
+          foodId: e.refId,
+          grams: e.grams,
+          servingLabel: e.unit === 'serving' ? e.servingLabel : undefined,
+          servingCount: e.unit === 'serving' ? e.amount : undefined,
+          name: e.name,
+          nutrients: e.nutrients,
+        };
+      }
+      if (e.kind === 'recipe' && e.refId !== undefined && e.unit === 'portion') {
+        return { kind: 'recipe', recipeId: e.refId, portions: e.amount, name: e.name, nutrients: e.nutrients };
+      }
+      return { kind: 'quick', name: e.name, nutrients: e.nutrients };
+    });
+  }
+
+  async saveMeal(meal: Omit<SavedMeal, 'createdAt' | 'updatedAt'> & Partial<Pick<SavedMeal, 'createdAt'>>): Promise<number> {
+    const now = Date.now();
+    return this.db.savedMeals.put({ ...meal, createdAt: meal.createdAt ?? now, updatedAt: now });
+  }
+
+  async deleteSavedMeal(id: number): Promise<void> {
+    await this.db.savedMeals.delete(id);
+  }
+
+  /**
+   * Logs every item of a saved meal. Foods and recipes use their CURRENT nutrition
+   * (so corrections apply); if one was deleted, its saved copy is used instead.
+   */
+  async logSavedMeal(saved: SavedMeal, date: ISODate, meal: string): Promise<void> {
+    await this.db.transaction('rw', [this.db.entries, this.db.foods, this.db.recipes, this.db.savedMeals], async () => {
+      for (const item of saved.items) await this.logItem(item, date, meal);
+      if (saved.id !== undefined) await this.db.savedMeals.update(saved.id, { lastUsedAt: Date.now() });
+    });
+  }
+
+  /** Copies diary entries (e.g. yesterday's breakfast) to another date/meal. */
+  async copyEntries(entries: LogEntry[], date: ISODate, meal: string): Promise<void> {
+    const now = Date.now();
+    await this.db.entries.bulkAdd(
+      entries.map(({ id: _id, ...e }, i) => ({ ...e, date, meal, createdAt: now + i })),
+    );
+  }
+
+  private async logItem(item: SavedMealItem, date: ISODate, meal: string): Promise<void> {
+    if (item.kind === 'food') {
+      const food = await this.db.foods.get(item.foodId);
+      if (food) {
+        const serving = item.servingLabel ? food.servings.find((s) => s.label === item.servingLabel) : undefined;
+        await this.logFood(food, date, meal, serving && item.servingCount ? { serving, count: item.servingCount } : { grams: item.grams });
+        return;
+      }
+    } else if (item.kind === 'recipe') {
+      const recipe = await this.db.recipes.get(item.recipeId);
+      if (recipe) {
+        await this.logRecipe(recipe, date, meal, { portions: item.portions });
+        return;
+      }
+    }
+    await this.quickAdd(date, meal, item.nutrients, item.name);
+  }
+}
+
+/** The app's data actions. */
 export const repo = new Repo();

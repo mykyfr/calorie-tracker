@@ -55,10 +55,13 @@ export interface Recipe {
   updatedAt: number;
 }
 
-/** One item of a saved meal ("usual breakfast"). */
+/**
+ * One item of a saved meal ("usual breakfast"). Food and recipe items keep a copy of
+ * their name and nutrients, used if the food/recipe is later deleted.
+ */
 export type SavedMealItem =
-  | { kind: 'food'; foodId: number; grams: number }
-  | { kind: 'recipe'; recipeId: number; portions: number }
+  | { kind: 'food'; foodId: number; grams: number; servingLabel?: string; servingCount?: number; name: string; nutrients: Nutrients }
+  | { kind: 'recipe'; recipeId: number; portions: number; name: string; nutrients: Nutrients }
   | { kind: 'quick'; name: string; nutrients: Nutrients };
 
 export interface SavedMeal {
