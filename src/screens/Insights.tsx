@@ -8,6 +8,7 @@ import { weeklySummaries } from '../core/summary';
 import { formatWeight, formatWeightChange } from '../core/units';
 import { db } from '../data/db';
 import { computeHistory } from '../data/estimate';
+import { NutrientSummaryCard } from './NutrientReport';
 import type { Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { TimeChart } from '../ui/Chart';
@@ -143,6 +144,8 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
         ))}
         {weeks.length === 0 && <p class="muted">Your first week will appear here.</p>}
       </Card>
+
+      <NutrientSummaryCard today={today} settings={settings} />
 
       {e.observed && (
         <Card>

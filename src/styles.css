@@ -199,3 +199,23 @@ textarea.ai-text:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 label.check { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
 label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .entry .icon-btn { margin: -6px -8px -6px 0; }
+
+/* Vitamins and minerals report */
+.nrow { border-top: 1px solid var(--line); }
+.nrow:first-of-type { border-top: 0; }
+.nrow summary, .nrow-summary { display: grid; grid-template-columns: 9.5em 1fr 4.6em; align-items: center; gap: 10px;
+  padding: 10px 0; cursor: pointer; list-style: none; }
+.nrow summary::-webkit-details-marker { display: none; }
+.nrow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nrow-status { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nrow-status.good { color: var(--good); } .nrow-status.warn { color: var(--warn); }
+.nrow-status.bad { color: var(--bad); } .nrow-status.muted { color: var(--muted); }
+.nrow-body { padding: 0 0 10px; }
+.nrow-body p { margin: 4px 0; }
+.nbar { position: relative; height: 8px; border-radius: 4px; background: var(--bg); }
+.nbar-fill { height: 100%; border-radius: 4px; background: var(--muted); }
+.nbar-fill.good { background: var(--good); } .nbar-fill.warn { background: var(--warn); } .nbar-fill.bad { background: var(--bad); }
+.nbar-mark { position: absolute; top: -3px; bottom: -3px; left: 66.67%; width: 2px; background: var(--text); opacity: 0.6; }
+.focus-item { margin: 10px 0; }
+.focus-item p { margin: 2px 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

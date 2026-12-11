@@ -65,6 +65,15 @@ in **Settings**).
 - **AI estimates**: Add food → AI gives you a prompt to paste into any AI chat with a photo or description of a
   meal; paste the reply back and every item is logged with all its nutrients. No API key needed.
 
+## Vitamins and minerals report
+
+Insights → *See all vitamins and minerals* (or Today → Full nutrition → *See the last 7 days*) shows your
+daily averages over 7, 14 or 28 complete days against UK targets for your sex and age (`src/core/drv.ts`):
+Reference Nutrient Intakes (COMA 1991), SACN advice for vitamin D and fibre, and UK limits for salt,
+saturated fat and alcohol. Thiamin and niacin scale with the calories you eat and B6 with your protein.
+It lists what to focus on, how many days each target was met, which foods supplied it, and good sources.
+A nutrient is only judged when the foods you logged cover at least half your calories with data for it.
+
 ## Where things are
 
 | Folder | What's in it |

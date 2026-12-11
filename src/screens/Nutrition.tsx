@@ -1,6 +1,10 @@
-/** Every nutrient for one day, with % of UK Reference Intake where there is one. */
-import { formatUK, type ISODate } from '../core/dates';
-import { NUTRIENTS, toDisplay, type NutrientGroup } from '../core/nutrients';
+/** Every nutrient for one day, with % of your personal UK target where there is one. */
+import { ageOn, formatUK, type ISODate } from '../core/dates';
+import { personalTargets } from '../core/drv';
+import { NUTRIENTS, sumNutrients, toDisplay, type NutrientGroup } from '../core/nutrients';
+import { computeTrend, trendOn } from '../core/trend';
+import type { Settings } from '../data/types';
+import { navigate } from '../router';
 import { db } from '../data/db';
 import type { LogEntry } from '../data/types';
 import { useLive } from '../hooks';
@@ -15,17 +19,26 @@ const GROUPS: [NutrientGroup, string][] = [
   ['other', 'Other'],
 ];
 
-export function Nutrition(props: { date: ISODate }) {
+export function Nutrition(props: { date: ISODate; settings: Settings }) {
   const entries = useLive(() => db.entries.where('date').equals(props.date).toArray(), [props.date], [] as LogEntry[]);
+  const weightKg = useLive(async () => trendOn(computeTrend(await db.weighIns.toArray()), props.date), [props.date], undefined);
   const total = entries.length;
+  const profile = props.settings.profile;
+  const day = sumNutrients(entries.map((e) => e.nutrients));
+  const targets = profile
+    ? personalTargets({ sex: profile.sex, age: ageOn(profile.birthDate, props.date), weightKg: weightKg ?? profile.startWeightKg,
+        kcalPerDay: day.kcal, proteinPerDay: day.protein })
+    : {};
 
   return (
     <main class="page">
       <Header title={`Nutrition ${formatUK(props.date)}`} back />
       <p class="muted">
-        Totals only include items whose label lists that nutrient. "3/5" means 3 of the day's 5 items had a value,
-        so the real total may be higher. % is of the UK adult Reference Intake.
+        Totals only include items whose data lists that nutrient. "3/5" means 3 of the day's 5 items had a value,
+        so the real total may be higher. % is of your personal UK daily target (or limit, for salt, saturated fat,
+        caffeine and alcohol). One day doesn't say much: the weekly view is more useful.
       </p>
+      <button class="btn block" onClick={() => navigate('nutrients')}>See the last 7 days, and what to focus on →</button>
       {GROUPS.map(([group, title]) => {
         const rows = NUTRIENTS.filter((n) => n.group === group)
           .map((n) => {
@@ -41,7 +54,8 @@ export function Nutrition(props: { date: ISODate }) {
             <table class="nutri-table">
               <tbody>
                 {rows.map(({ n, sum, count }) => {
-                  const pct = n.ri ? (toDisplay(n.id, sum) / n.ri) * 100 : undefined;
+                  const t = (targets as Record<string, { amount: number } | undefined>)[n.id];
+                  const pct = t ? (toDisplay(n.id, sum) / t.amount) * 100 : undefined;
                   return (
                     <tr>
                       <td>{n.label}</td>
@@ -57,7 +71,9 @@ export function Nutrition(props: { date: ISODate }) {
         );
       })}
       {entries.length > 0 && !entries.some((e) => Object.keys(e.nutrients).some((k) => !['kcal', 'protein', 'carbs', 'fat'].includes(k))) && (
-        <p class="muted center-text">No vitamin or mineral data yet. Foods from Open Food Facts (stage 3) often include it.</p>
+        <p class="muted center-text">
+          No vitamin or mineral data yet. Foods from the UK food database, and AI estimates, include it.
+        </p>
       )}
     </main>
   );
