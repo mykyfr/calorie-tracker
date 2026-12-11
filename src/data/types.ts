@@ -33,6 +33,11 @@ export interface Food {
   /** Nutrition per 100 g (or per 100 ml, treated as grams). */
   per100g: Nutrients;
   servings: ServingSize[];
+  /**
+   * If you typed the label per serving: that serving's weight in grams, so the editor shows
+   * the values per serving again. Storage is always per 100 g either way.
+   */
+  labelBasisG?: number;
   favourite: boolean;
   lastUsedAt?: number;
   createdAt: number;

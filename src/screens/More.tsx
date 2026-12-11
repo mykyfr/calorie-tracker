@@ -11,7 +11,7 @@ import type { Food, GoalPeriod, Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { goBack, navigate } from '../router';
 import { Card, Header, NumField, Segmented } from '../ui/components';
-import { kcal, parseNum } from '../ui/format';
+import { kcalPer, parseNum } from '../ui/format';
 import { ProfileForm } from './ProfileForm';
 import { matchesWords } from '../ui/FoodPicker';
 
@@ -99,7 +99,7 @@ export function FoodsScreen() {
         {list.map((f) => (
           <button class="entry" onClick={() => navigate('food', f.id!)}>
             <span class="entry-name">{f.favourite ? '★ ' : ''}{f.name}{f.brand && <span class="muted"> · {f.brand}</span>}</span>
-            <span class="entry-kcal muted">{kcal(f.per100g.kcal)} /100 g</span>
+            <span class="entry-kcal muted">{kcalPer(f)}</span>
           </button>
         ))}
       </div>

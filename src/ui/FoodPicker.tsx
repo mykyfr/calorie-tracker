@@ -10,7 +10,7 @@ import { cofidToFood, loadCofid, searchCofid, type CofidFood } from '../data/cof
 import { repo } from '../data/repo';
 import type { Food } from '../data/types';
 import { useLive } from '../hooks';
-import { kcal } from './format';
+import { kcal, kcalPer } from './format';
 import { Scanner } from './Scanner';
 
 export function FoodPicker(props: {
@@ -129,7 +129,7 @@ export function FoodPicker(props: {
                 <span class="entry-name">
                   {f.favourite ? '★ ' : ''}{f.name}{f.brand && <span class="muted"> · {f.brand}</span>}
                 </span>
-                <span class="entry-kcal muted">{kcal(f.per100g.kcal)} /100 g</span>
+                <span class="entry-kcal muted">{kcalPer(f)}</span>
               </button>
             ))}
           </div>

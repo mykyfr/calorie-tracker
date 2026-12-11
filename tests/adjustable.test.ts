@@ -106,3 +106,11 @@ describe('matchesWords', () => {
     expect(matchesWords('Anything', '')).toBe(true);
   });
 });
+
+import { kcalPer } from '../src/ui/format';
+describe('kcalPer', () => {
+  it('shows per serving when a food has one, else per 100 g', () => {
+    expect(kcalPer({ per100g: { kcal: 366.67 }, servings: [{ label: '1 bar', grams: 60 }] })).toBe('220 / 1 bar');
+    expect(kcalPer({ per100g: { kcal: 380 }, servings: [] })).toBe('380 /100 g');
+  });
+});

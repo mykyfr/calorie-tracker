@@ -10,7 +10,7 @@ import type { Food, ServingSize } from '../data/types';
 import { useLive } from '../hooks';
 import { goBack, replace } from '../router';
 import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
-import { parseNum } from '../ui/format';
+import { kcal, parseNum } from '../ui/format';
 import { NutrientGroups, nutrientsFromText, nutrientText } from '../ui/NutrientFields';
 import { foodPrompt, parseAiReply, type AiItem } from '../data/aiImport';
 
@@ -38,13 +38,20 @@ function FoodForm(props: {
   const [name, setName] = useState(existing?.name ?? props.initialName ?? '');
   const [brand, setBrand] = useState(existing?.brand ?? '');
   const [barcode, setBarcode] = useState(existing?.barcode ?? props.barcode ?? '');
-  const [basis, setBasis] = useState<'100g' | 'serving'>('100g');
-  const [basisGrams, setBasisGrams] = useState('');
-  const [servings, setServings] = useState<{ label: string; grams: string }[]>(
-    existing?.servings.map((s) => ({ label: s.label, grams: String(s.grams) })) ?? [],
+  // Shown the way you typed it: per serving if that's how the label was entered.
+  // Foods saved before this was remembered: the app named a per-serving label "1 serving".
+  const savedBasis = existing?.labelBasisG
+    ?? (existing?.source === 'custom' ? existing.servings.find((s) => s.label === '1 serving')?.grams : undefined);
+  const [basis, setBasis] = useState<'100g' | 'serving'>(savedBasis ? 'serving' : '100g');
+  const [basisGrams, setBasisGrams] = useState(savedBasis ? String(savedBasis) : '');
+  const [servingName, setServingName] = useState(
+    (savedBasis && existing?.servings.find((s) => s.grams === savedBasis)?.label) || '1 serving',
   );
-  // Nutrient text fields, in display units, per 100 g.
-  const [values, setValues] = useState<Record<string, string>>(() => nutrientText(existing?.per100g));
+  const [servings, setServings] = useState<{ label: string; grams: string }[]>(
+    existing?.servings.filter((s) => s.grams !== savedBasis).map((s) => ({ label: s.label, grams: String(s.grams) })) ?? [],
+  );
+  // Nutrient text fields, in display units, for the amount the label values are for.
+  const [values, setValues] = useState<Record<string, string>>(() => nutrientText(existing?.per100g, savedBasis ? savedBasis / 100 : 1));
   const [error, setError] = useState('');
 
   const set = (id: string, v: string) => setValues((old) => ({ ...old, [id]: v }));
@@ -58,8 +65,14 @@ function FoodForm(props: {
     const cleanServings: ServingSize[] = servings
       .map((s) => ({ label: s.label.trim(), grams: parseNum(s.grams) }))
       .filter((s) => s.label && s.grams > 0);
-    if (basis === 'serving' && !cleanServings.some((s) => s.grams === basisG)) {
-      cleanServings.unshift({ label: '1 serving', grams: basisG });
+    if (basis === 'serving') {
+      // The label's serving becomes the first serving size, so logging starts there.
+      const label = servingName.trim() || '1 serving';
+      const others = cleanServings.filter((s) => !(s.grams === basisG || s.label === label));
+      cleanServings.splice(0, cleanServings.length, { label, grams: basisG }, ...others);
+    } else if (savedBasis && !cleanServings.some((s) => s.grams === savedBasis)) {
+      // Switched to per 100 g: keep the old label serving as a serving size.
+      cleanServings.unshift({ label: servingName.trim() || '1 serving', grams: savedBasis });
     }
     const id = await repo.saveFood({
       ...(existing ?? { source: 'custom' as const, favourite: false }),
@@ -68,6 +81,7 @@ function FoodForm(props: {
       barcode: barcode.replace(/\D/g, '') || undefined,
       per100g,
       servings: cleanServings,
+      labelBasisG: basis === 'serving' ? basisG : undefined,
     });
     if (props.onSaved) props.onSaved(id);
     else if (props.date && props.meal) replace('log', props.date, props.meal, id);
@@ -115,7 +129,12 @@ function FoodForm(props: {
           <Segmented options={[{ value: '100g', label: 'per 100 g / ml' }, { value: 'serving', label: 'per serving' }]}
             value={basis} onChange={setBasis} />
         </div>
-        {basis === 'serving' && <NumField label="Serving size" value={basisGrams} onInput={setBasisGrams} suffix="g" />}
+        {basis === 'serving' && (
+          <div class="two-col">
+            <TextField label="Serving name" value={servingName} onInput={setServingName} placeholder="e.g. 1 scoop" />
+            <NumField label="Serving size" value={basisGrams} onInput={setBasisGrams} suffix="g" />
+          </div>
+        )}
         {field('kcal', 'Energy', 'kcal')}
         <div class="three-col">
           {field('protein', 'Protein', 'g')}
@@ -123,6 +142,13 @@ function FoodForm(props: {
           {field('fat', 'Fat', 'g')}
         </div>
         <NutrientGroups values={values} onChange={set} />
+        {basis === 'serving' && basisG > 0 && parseNum(values.kcal ?? '') >= 0 && (
+          <p class="muted">
+            That's {kcal(parseNum(values.kcal ?? '') * 100 / basisG)} kcal
+            {parseNum(values.protein ?? '') >= 0 ? ` and ${+(parseNum(values.protein ?? '') * 100 / basisG).toFixed(1)} g protein` : ''} per
+            100 g. You can log it by {servingName.trim() || 'serving'} or by grams.
+          </p>
+        )}
         <p class="muted">Leave anything not on the label blank: blank means "unknown", not zero.</p>
         <AiFill name={name} brand={brand} values={values} basisG={basisG}
           onFill={(filled) => setValues((old) => ({ ...filled, ...Object.fromEntries(Object.entries(old).filter(([, v]) => v.trim() !== '')) }))} />

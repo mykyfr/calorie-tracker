@@ -33,3 +33,10 @@ export function grams(n: number | undefined): string {
   if (n === undefined || !Number.isFinite(n)) return '–';
   return n >= 10 ? `${Math.round(n)}` : n.toFixed(1);
 }
+
+/** "117 kcal / 1 scoop" for foods with a serving size, else "380 /100 g". */
+export function kcalPer(food: { per100g: { kcal?: number }; servings: { label: string; grams: number }[] }): string {
+  const s = food.servings[0];
+  if (s) return `${kcal(((food.per100g.kcal ?? 0) * s.grams) / 100)} / ${s.label}`;
+  return `${kcal(food.per100g.kcal)} /100 g`;
+}
