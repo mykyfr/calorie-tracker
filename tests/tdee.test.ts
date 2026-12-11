@@ -167,3 +167,27 @@ describe('periods around goal changes', () => {
     expect(withPhase.kcal).toBeCloseTo(2600, 0); // settle days skipped: correct
   });
 });
+
+describe('audit fixes', () => {
+  it('ignores a day marked complete with nothing logged', () => {
+    const { dayData, weighIns, asOf } = perfectData(21, 3000, 2700);
+    const withSlip = dayData.map((d, i) => (i === 10 ? { ...d, kcal: 0 } : d));
+    const est = observedTdee(base({ asOf, days: withSlip, weighIns }))!;
+    expect(est.kcal).toBeCloseTo(2700, 0);
+    expect(est.completeDays).toBe(20);
+  });
+
+  it("a food tag only discounts the NEXT morning's weigh-in", () => {
+    const { dayData, weighIns, asOf } = perfectData(21, 3000, 2700);
+    // Normal scale noise, plus a water spike on the last morning (day 20) after salty food on day 19.
+    const noise = [0.3, -0.2, 0.1, -0.3, 0.2, -0.1, 0.25, -0.25, 0.15, -0.15];
+    const spiked = weighIns.map((w, i) => ({ ...w, kg: w.kg + noise[i % 10]! + (i === 20 ? 0.9 : 0) }));
+    const taggedDayBefore = dayData.map((d, i) => (i === 19 ? { ...d, tags: ['high-salt' as const] } : d));
+    const taggedSameDay = dayData.map((d, i) => (i === 20 ? { ...d, tags: ['high-salt' as const] } : d));
+    const before = observedTdee(base({ asOf, days: taggedDayBefore, weighIns: spiked }))!;
+    const same = observedTdee(base({ asOf, days: taggedSameDay, weighIns: spiked }))!;
+    const none = observedTdee(base({ asOf, days: dayData, weighIns: spiked }))!;
+    expect(Math.abs(before.kcal - 2700)).toBeLessThan(Math.abs(none.kcal - 2700));
+    expect(same.kcal).toBeCloseTo(none.kcal, 6);
+  });
+});

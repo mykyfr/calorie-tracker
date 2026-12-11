@@ -31,9 +31,19 @@ export function useSettings(): Settings | undefined {
 export function useToday(dayStartHour = DEFAULT_SETTINGS.dayStartHour): ISODate {
   const [today, setToday] = useState(() => logicalDate(new Date(), dayStartHour));
   useEffect(() => {
-    setToday(logicalDate(new Date(), dayStartHour));
-    const timer = setInterval(() => setToday(logicalDate(new Date(), dayStartHour)), 60_000);
-    return () => clearInterval(timer);
+    const update = () => setToday(logicalDate(new Date(), dayStartHour));
+    update();
+    const timer = setInterval(update, 60_000);
+    // Phones pause timers while an app is in the background, so also check the moment
+    // it's reopened: otherwise yesterday's diary could show for up to a minute.
+    const onVisible = () => document.visibilityState === 'visible' && update();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', update);
+    };
   }, [dayStartHour]);
   return today;
 }

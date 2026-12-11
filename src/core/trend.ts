@@ -15,6 +15,11 @@
  *
  * GAPS: if you skip days, the trend catches up as if it had seen the same value on
  * each missed day: α_eff = 1 − (1 − α)^gapDays. Missing days never crash or freeze it.
+ *
+ * START-UP: with α = 0.1 alone, the very first reading would anchor the trend for
+ * weeks (if your first morning happened to be a 0.8 kg water-heavy day, so would the
+ * trend be). So for the first 10 weigh-ins the trend is the plain average of the
+ * readings so far (α = 1/n), handing over smoothly to the 10% rule at the 10th.
  */
 
 import { daysBetween, type ISODate } from './dates';
@@ -52,12 +57,14 @@ export function computeTrend(weighIns: WeighInPoint[], alpha = DEFAULT_TREND_ALP
   const clean = cleanWeighIns(weighIns);
   const out: TrendPoint[] = [];
   let prev: TrendPoint | undefined;
+  let n = 0;
   for (const w of clean) {
+    n++;
     if (!prev) {
       prev = { date: w.date, raw: w.kg, trend: w.kg };
     } else {
       const gap = Math.max(1, daysBetween(prev.date, w.date));
-      const a = 1 - (1 - alpha) ** gap;
+      const a = Math.max(1 - (1 - alpha) ** gap, 1 / n);
       prev = { date: w.date, raw: w.kg, trend: prev.trend + a * (w.kg - prev.trend) };
     }
     out.push(prev);

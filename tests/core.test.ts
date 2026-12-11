@@ -70,20 +70,21 @@ describe('trend weight', () => {
     const t = computeTrend([0, 1, 2, 3].map((i) => ({ date: addDays('2026-01-01', i), kg: 70 })));
     expect(t.every((p) => p.trend === 70)).toBe(true);
   });
-  it('moves 10% towards each new reading', () => {
-    const t = computeTrend([
-      { date: '2026-01-01', kg: 70 },
-      { date: '2026-01-02', kg: 71 },
-    ]);
-    expect(t[1]!.trend).toBeCloseTo(70.1, 6);
+  it('averages the first readings, so one odd first morning does not anchor it', () => {
+    const t = computeTrend([71, 70, 70, 70].map((kg, i) => ({ date: addDays('2026-01-01', i), kg })));
+    expect(t.map((p) => p.trend)).toEqual([71, 70.5, expect.closeTo(70.333, 3), 70.25]);
+  });
+  it('moves 10% towards each new reading once warmed up', () => {
+    const t = computeTrend([...Array(10).fill(70), 71].map((kg, i) => ({ date: addDays('2026-01-01', i), kg })));
+    expect(t[9]!.trend).toBeCloseTo(70, 9);
+    expect(t[10]!.trend).toBeCloseTo(70.1, 9);
   });
   it('catches up correctly over a gap (same as daily identical readings)', () => {
-    const gap = computeTrend([
-      { date: '2026-01-01', kg: 70 },
-      { date: '2026-01-04', kg: 71 },
-    ]);
-    const daily = computeTrend([1, 2, 3, 4].map((d) => ({ date: `2026-01-0${d}`, kg: d === 1 ? 70 : 71 })));
-    expect(gap[1]!.trend).toBeCloseTo(daily[3]!.trend, 10);
+    const start = Array.from({ length: 10 }, (_, i) => ({ date: addDays('2026-01-01', i), kg: 70 }));
+    const gap = computeTrend([...start, { date: '2026-01-13', kg: 71 }]);
+    const daily = computeTrend([...start, ...[11, 12, 13].map((d) => ({ date: `2026-01-${d}`, kg: 71 }))]);
+    expect(gap[10]!.trend).toBeCloseTo(daily[12]!.trend, 10);
+    expect(gap[10]!.trend).toBeCloseTo(70 + (1 - 0.9 ** 3), 10);
   });
   it('sorts input and keeps the last duplicate', () => {
     const t = computeTrend([

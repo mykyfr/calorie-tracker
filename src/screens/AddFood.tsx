@@ -175,6 +175,8 @@ function AmountForm(props: { date: ISODate; meal: string; food: Food; settings: 
   }
 
   async function save() {
+    const entryKcal = (food.per100g.kcal ?? 0) * f;
+    if (entryKcal > 2000 && !confirm(`That's ${Math.round(entryKcal)} kcal (${Math.round(totalGrams)} g). Is the amount right?`)) return;
     await repo.logFood(food, date, meal, serving ? { serving, count: value } : { grams: value });
     replace('today', date);
   }

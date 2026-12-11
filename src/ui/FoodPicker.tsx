@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { db } from '../data/db';
-import { lookupBarcode, searchFoods, type OffFood } from '../data/off';
+import { lookupBarcode, partialResults, searchFoods, type OffFood } from '../data/off';
 import { repo } from '../data/repo';
 import type { Food } from '../data/types';
 import { useLive } from '../hooks';
@@ -50,6 +50,14 @@ export function FoodPicker(props: {
 
   async function pickOnline(f: OffFood) {
     setBusy(true);
+    // Results from the backup search lack vitamins and minerals: fetch the full product.
+    if (partialResults.has(f) && f.barcode) {
+      try {
+        f = (await lookupBarcode(f.barcode)) ?? f;
+      } catch {
+        /* keep the partial result */
+      }
+    }
     const id = await repo.saveOffFood(f);
     props.onPick((await db.foods.get(id))!);
   }

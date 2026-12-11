@@ -64,14 +64,17 @@ export function parseOffProduct(p: OffProduct): OffFood | undefined {
   const per100g: Nutrients = {};
   for (const def of NUTRIENTS) {
     if (def.id === 'kcal') continue;
-    const v = num(n[`${def.off}_100g`]);
-    if (v !== undefined && v >= 0) per100g[def.id] = v; // OFF stores these in grams, like us
+    let v = num(n[`${def.off}_100g`]);
+    // OFF gives alcohol as % by volume; ethanol weighs 0.789 g/ml, so that's grams per ~100 g.
+    if (def.id === 'alcohol' && v !== undefined) v *= 0.789;
+    if (v !== undefined && v >= 0) per100g[def.id] = v; // OFF stores the rest in grams, like us
   }
   // Energy: prefer kcal; otherwise convert kJ (1 kcal = 4.184 kJ).
   const kcal = num(n['energy-kcal_100g']);
   const kj = num(n['energy-kj_100g']) ?? num(n['energy_100g']);
   if (kcal !== undefined) per100g.kcal = kcal;
   else if (kj !== undefined) per100g.kcal = kj / 4.184;
+  per100g.kcal = checkEnergy(per100g);
   if (per100g.kcal === undefined) return undefined;
   // Fill salt <-> sodium if only one is given (salt = sodium × 2.5).
   if (per100g.salt === undefined && per100g.sodium !== undefined) per100g.salt = per100g.sodium * 2.5;
@@ -97,6 +100,29 @@ export function parseOffProduct(p: OffProduct): OffFood | undefined {
     servings,
     favourite: false,
   };
+}
+
+/**
+ * Open Food Facts is crowd-sourced, so energy values are sometimes wrong. Checks the
+ * kcal figure against the macros (UK label factors: protein and carbs 4 kcal/g, fat 9,
+ * fibre 2) and fixes the commonest mistake, kJ typed into the kcal box. If kcal is
+ * missing but the macros are there, works it out from them.
+ */
+export function checkEnergy(per100g: Nutrients): number | undefined {
+  const { kcal, protein, carbs, fat } = per100g;
+  const fromMacros =
+    protein !== undefined && carbs !== undefined && fat !== undefined
+      ? 4 * protein + 4 * carbs + 9 * fat + 2 * (per100g.fibre ?? 0) + 7 * (per100g.alcohol ?? 0)
+      : undefined;
+  if (kcal === undefined) return fromMacros !== undefined && fromMacros > 0 ? fromMacros : undefined;
+  // Nothing has more than ~900 kcal per 100 g (pure fat), so a bigger number must be kJ.
+  if (kcal > 950) return kcal / 4.184;
+  // kJ in the kcal box: the figure is about 4.2× what the macros add up to.
+  if (fromMacros !== undefined && fromMacros >= 20) {
+    const ratio = kcal / fromMacros;
+    if (ratio > 3.6 && ratio < 4.8) return kcal / 4.184;
+  }
+  return kcal;
 }
 
 async function getJson(url: string, signal?: AbortSignal): Promise<unknown> {
@@ -129,10 +155,36 @@ export async function lookupBarcode(barcode: string, signal?: AbortSignal): Prom
   return parseOffProduct({ ...data.product, code: data.product.code || clean });
 }
 
-/** Text search. `ukOnly` searches products sold in the UK. */
+/**
+ * Results from the backup search service carry only the main nutrients. When one is
+ * picked, the app fetches the full product (vitamins, minerals...) by its barcode.
+ */
+export const partialResults = new WeakSet<OffFood>();
+
+/**
+ * Text search. `ukOnly` searches products sold in the UK.
+ *
+ * Uses the long-standing search (cgi/search.pl). OFF has said that will eventually be
+ * replaced by their new search service (search.openfoodfacts.org), so if the old one
+ * fails (but not if we're simply offline or searching too fast) the new one is tried.
+ */
 export async function searchFoods(query: string, ukOnly = true, signal?: AbortSignal): Promise<OffFood[]> {
   const q = query.trim();
   if (q.length < 2) return [];
+  try {
+    return await legacySearch(q, ukOnly, signal);
+  } catch (e) {
+    if ((e as Error).name === 'AbortError' || (e as Error).message.startsWith('Too many')) throw e;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw e;
+    try {
+      return await newSearch(q, ukOnly, signal);
+    } catch {
+      throw e; // report the original problem
+    }
+  }
+}
+
+async function legacySearch(q: string, ukOnly: boolean, signal?: AbortSignal): Promise<OffFood[]> {
   const host = ukOnly ? 'uk.openfoodfacts.org' : 'world.openfoodfacts.org';
   const params = new URLSearchParams({
     search_terms: q,
@@ -145,4 +197,38 @@ export async function searchFoods(query: string, ukOnly = true, signal?: AbortSi
   });
   const data = (await getJson(`https://${host}/cgi/search.pl?${params}`, signal)) as { products?: OffProduct[] };
   return (data.products ?? []).map(parseOffProduct).filter((f): f is OffFood => f !== undefined);
+}
+
+/** Search-a-licious: https://search.openfoodfacts.org/docs */
+async function newSearch(q: string, ukOnly: boolean, signal?: AbortSignal): Promise<OffFood[]> {
+  const params = new URLSearchParams({
+    q: ukOnly ? `${q} countries_tags:"en:united-kingdom"` : q,
+    langs: 'en',
+    page_size: '30',
+    fields: 'code,product_name,brands,nutriments,serving_size,serving_quantity,product_quantity,quantity',
+  });
+  const data = (await getJson(`https://search.openfoodfacts.org/search?${params}`, signal)) as { hits?: Record<string, unknown>[] };
+  const out: OffFood[] = [];
+  for (const h of data.hits ?? []) {
+    const name = h.product_name;
+    const brands = h.brands;
+    const food = parseOffProduct({
+      ...(h as OffProduct),
+      // Names come back per language, e.g. { en: 'Porridge oats', main: '...' }.
+      product_name: typeof name === 'string' ? name : textOf(name),
+      brands: Array.isArray(brands) ? brands.join(',') : typeof brands === 'string' ? brands : undefined,
+    });
+    if (food) {
+      partialResults.add(food);
+      out.push(food);
+    }
+  }
+  return out;
+}
+
+function textOf(v: unknown): string | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const pick = o.en ?? o.main ?? Object.values(o).find((x) => typeof x === 'string' && x);
+  return typeof pick === 'string' ? pick : undefined;
 }

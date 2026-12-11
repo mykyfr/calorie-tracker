@@ -147,13 +147,26 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
       <Card>
         <button
           class={`btn block ${day?.complete ? 'done' : 'primary'}`}
-          onClick={() => repo.setComplete(date, !day?.complete)}
+          onClick={() => {
+            if (!day?.complete) {
+              const t = target?.kcal;
+              if (eaten === 0 && !confirm("Nothing is logged for this day. Mark it complete anyway? (A complete day with nothing logged is left out of the maths.)")) return;
+              if (eaten > 0 && t && eaten < 0.5 * t && !confirm(`Only ${kcal(eaten)} kcal logged, under half your target. Is everything logged?`)) return;
+              if (t && eaten > 2 * t && !confirm(`${kcal(eaten)} kcal is over double your target. Check for a typo (e.g. 1000 g instead of 100 g). Mark complete?`)) return;
+            }
+            repo.setComplete(date, !day?.complete);
+          }}
         >
           {day?.complete ? '✓ Day complete (tap to undo)' : 'Mark day complete'}
         </button>
         <p class="muted">
           Only mark a day complete once everything you ate is logged. Only complete days count towards your maintenance
           estimate, so half-logged days don't skew it.
+        </p>
+        <p class="muted">
+          On a big day you couldn't log properly (a party, Christmas dinner), a rough quick-add guess and marking it
+          complete is better than leaving it out. Leaving out only the big days would make your maintenance look
+          lower than it is.
         </p>
         <h3>Anything unusual today?</h3>
         <div class="chips">

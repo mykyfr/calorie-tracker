@@ -1,6 +1,6 @@
 /** The More tab and its sub-screens: profile & goal, my foods, settings, backup. */
 import { useState } from 'preact/hooks';
-import { formatUK, type ISODate } from '../core/dates';
+import { formatUK, toISODate, type ISODate } from '../core/dates';
 import { computeTrend, trendOn } from '../core/trend';
 import { db } from '../data/db';
 import { backupFileName, downloadFile, exportBackup, restoreBackup, shareFile, validateBackup } from '../data/backup';
@@ -27,7 +27,7 @@ export function More(props: { settings: Settings }) {
         <button onClick={() => navigate('more', 'settings')}>Settings</button>
         <button onClick={() => navigate('more', 'backup')}>
           Backup and data
-          <span class="muted"> · {last ? `last ${formatUK(new Date(last).toISOString().slice(0, 10))}` : 'never backed up'}</span>
+          <span class="muted"> · {last ? `last ${formatUK(toISODate(new Date(last)))}` : 'never backed up'}</span>
         </button>
       </div>
       <p class="muted center-text">All data is stored only on this device.</p>
@@ -114,7 +114,12 @@ export function SettingsScreen(props: { settings: Settings }) {
       <Card>
         <h2>Maintenance algorithm</h2>
         <NumField label="Energy per kg of weight change" value={energy} onInput={setEnergy} suffix="kcal" />
-        <p class="muted">7,700 is the usual figure for body fat. Range allowed: 3,000–9,500.</p>
+        <p class="muted">
+          7,700 is the usual figure for body fat. Range allowed: 3,000–9,500. When you're lean, lifting and gaining
+          slowly, part of the gain is muscle, which stores far less energy per kg, so the true figure may be nearer
+          5,000–6,000. Your daily target still steers you to the weekly rate you chose either way, because it's
+          corrected by what your weight actually does. This setting mainly changes the maintenance number shown.
+        </p>
         <NumField label="Window" value={windowDays} onInput={setWindowDays} suffix="days" />
         <p class="muted">
           14–28 days. Longer is steadier but slower to notice real changes. 21 is a good balance with daily weigh-ins.
@@ -162,7 +167,7 @@ export function BackupScreen(props: { today: ISODate; settings: Settings }) {
   async function doImport(file: File) {
     try {
       const backup = validateBackup(JSON.parse(await file.text()));
-      if (!confirm(`Replace ALL current data with the backup from ${formatUK(backup.exportedAt.slice(0, 10))}? This can't be undone.`)) return;
+      if (!confirm(`Replace ALL current data with the backup from ${formatUK(toISODate(new Date(backup.exportedAt)))}? This can't be undone.`)) return;
       await restoreBackup(db, backup);
       setMsg('Backup restored.');
     } catch (err) {
@@ -211,7 +216,7 @@ export function BackupScreen(props: { today: ISODate; settings: Settings }) {
           }} />
         </label>
         <p class="muted">
-          {props.settings.lastBackupAt ? `Last backup: ${formatUK(new Date(props.settings.lastBackupAt).toISOString().slice(0, 10))}.` : 'Never backed up.'}
+          {props.settings.lastBackupAt ? `Last backup: ${formatUK(toISODate(new Date(props.settings.lastBackupAt)))}.` : 'Never backed up.'}
           {' '}A backup contains everything: foods, recipes, meals, diary, weights, goals and settings.
         </p>
       </Card>

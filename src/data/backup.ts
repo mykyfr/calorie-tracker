@@ -1,6 +1,7 @@
 /**
  * Full backup to / restore from a JSON file. (CSV export and backup reminders: stage 5.)
  */
+import { toISODate } from '../core/dates';
 import type { TrackerDB } from './db';
 
 export const BACKUP_FORMAT = 'calorie-tracker-backup';
@@ -64,7 +65,7 @@ export function backupDue(
 
 /** Builds the backup file name for today, e.g. calorie-tracker-backup-2026-12-12.json */
 export function backupFileName(now = new Date()): string {
-  return `calorie-tracker-backup-${now.toISOString().slice(0, 10)}.json`;
+  return `calorie-tracker-backup-${toISODate(now)}.json`;
 }
 
 /**

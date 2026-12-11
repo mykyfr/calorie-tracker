@@ -51,7 +51,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { addDays, daysBetween, type ISODate } from './dates';
+import { addDays, daysBetween, formatUK, type ISODate } from './dates';
 import { cleanWeighIns, type WeighInPoint } from './trend';
 import { mean, robustLinearFit, variance, Z80, type XYW } from './stats';
 
@@ -179,12 +179,18 @@ export interface TdeeInputs {
   config?: Partial<TdeeConfig>;
 }
 
-/** How much a weigh-in on `date` counts, given the tags of that day and the day before. */
+/** Tags that also affect the SAME morning's weigh-in (you're ill or away when you weigh). */
+const SAME_DAY_TAGS: ReadonlySet<DayTag> = new Set(['ill', 'travel']);
+
+/**
+ * How much a morning weigh-in on `date` counts. Food tags (salt, carbs, alcohol, big
+ * meal) affect the NEXT morning, so they come from the day before; a salty dinner today
+ * can't have changed this morning's reading.
+ */
 function weighInWeight(date: ISODate, tagsByDate: Map<ISODate, DayTag[]>): number {
   let w = 1;
-  for (const d of [addDays(date, -1), date]) {
-    for (const tag of tagsByDate.get(d) ?? []) w = Math.min(w, TAG_WEIGHT[tag] ?? 1);
-  }
+  for (const tag of tagsByDate.get(addDays(date, -1)) ?? []) w = Math.min(w, TAG_WEIGHT[tag] ?? 1);
+  for (const tag of tagsByDate.get(date) ?? []) if (SAME_DAY_TAGS.has(tag)) w = Math.min(w, TAG_WEIGHT[tag] ?? 1);
   return w;
 }
 
@@ -200,7 +206,8 @@ function estimatePeriod(
   energyPerKg: number,
 ): PeriodDiagnostics | undefined {
   const intakes = days
-    .filter((d) => d.complete && d.date >= from && d.date <= to && Number.isFinite(d.kcal) && d.kcal >= 0)
+    // A "complete" day with nothing logged is a slip of the thumb, not a fast: ignore it.
+    .filter((d) => d.complete && d.date >= from && d.date <= to && Number.isFinite(d.kcal) && d.kcal > 0)
     .map((d) => d.kcal);
   const weights = weighIns.filter((w) => w.date >= from && w.date <= to);
 
@@ -346,10 +353,21 @@ export function estimateTdee(inputs: TdeeInputs): TdeeEstimate {
     kcal = formulaKcal;
     sd = formulaSd;
     dataWeight = 0;
-    notes.push(
-      `Not enough recent data yet. This is the formula estimate. The estimate switches to your own data once ` +
-        `there are at least ${MIN_COMPLETE_DAYS} complete days and ${MIN_WEIGH_INS} weigh-ins spread over a week.`,
-    );
+    const lastChange = [...(inputs.phaseStarts ?? [])].filter((p) => p <= asOf).sort().pop();
+    const countsFrom = lastChange !== undefined ? addDays(lastChange, config.settleDays) : undefined;
+    if (countsFrom !== undefined && countsFrom > asOf) {
+      notes.push(
+        `This is the formula estimate for now. The first ${config.settleDays} days after starting or changing a goal ` +
+          `are skipped, because eating more or less shifts water and glycogen weight at first, which isn't fat or ` +
+          `muscle. Your own data starts counting from ${formatUK(countsFrom)}, and takes over once there are ` +
+          `${MIN_COMPLETE_DAYS} complete days and ${MIN_WEIGH_INS} weigh-ins spread over a week after that.`,
+      );
+    } else {
+      notes.push(
+        `Not enough recent data yet. This is the formula estimate. The estimate switches to your own data once ` +
+          `there are at least ${MIN_COMPLETE_DAYS} complete days and ${MIN_WEIGH_INS} weigh-ins spread over a week.`,
+      );
+    }
   } else {
     // The formula's uncertainty grows (quadratically) with the complete days actually used
     // in the data estimate, so data eases in gently at first and the formula fades to

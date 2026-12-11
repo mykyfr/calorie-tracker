@@ -187,3 +187,25 @@ describe('saved meals and copying', () => {
     expect(await db.entries.count()).toBe(2);
   });
 });
+
+describe('energy sanity check on Open Food Facts data', async () => {
+  const { checkEnergy, parseOffProduct } = await import('../src/data/off');
+  it('fixes kJ typed into the kcal box', () => {
+    // Oats: 11 g protein, 60 g carbs, 8 g fat ≈ 356 kcal; someone entered 1570 (the kJ figure).
+    expect(checkEnergy({ kcal: 1570, protein: 11, carbs: 60, fat: 8 })).toBeCloseTo(375.2, 1);
+    expect(checkEnergy({ kcal: 1490, protein: 11, carbs: 60, fat: 8 })).toBeCloseTo(356.1, 1);
+  });
+  it('leaves correct values alone', () => {
+    expect(checkEnergy({ kcal: 375, protein: 11, carbs: 60, fat: 8 })).toBe(375);
+    expect(checkEnergy({ kcal: 0.5, protein: 0, carbs: 0, fat: 0 })).toBe(0.5); // diet cola
+    expect(checkEnergy({ kcal: 884, protein: 0, carbs: 0, fat: 100 })).toBe(884); // oil
+  });
+  it('works out kcal from the macros if missing', () => {
+    expect(checkEnergy({ protein: 10, carbs: 50, fat: 5, fibre: 5 })).toBe(295);
+    expect(checkEnergy({ protein: 10 })).toBeUndefined();
+  });
+  it('converts alcohol from % vol to grams', () => {
+    const f = parseOffProduct({ product_name: 'Lager', nutriments: { 'energy-kcal_100g': 41, alcohol_100g: 4 } });
+    expect(f!.per100g.alcohol).toBeCloseTo(3.156, 3);
+  });
+});

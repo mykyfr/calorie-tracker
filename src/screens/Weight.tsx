@@ -37,7 +37,8 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
       <h1>Weight</h1>
 
       {showForm ? (
-        <WeighInForm date={today} unit={unit} initialKg={todays?.kg} onDone={() => setEditing(undefined)} title="Today's weigh-in" />
+        <WeighInForm date={today} unit={unit} initialKg={todays?.kg} expectedKg={trendOn(trend, addDays(today, -1))} isToday
+          onDone={() => setEditing(undefined)} title="Today's weigh-in" />
       ) : (
         <Card>
           <div class="muted">Today ({formatShortUK(today)})</div>
@@ -94,6 +95,7 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
 
       {editing && editing !== today && (
         <WeighInForm date={editing} unit={unit} initialKg={all.find((w) => w.date === editing)?.kg}
+          expectedKg={trendOn(trend, addDays(editing, -1)) ?? trend.find((p) => p.date > editing)?.trend}
           onDone={() => setEditing(undefined)} title={`Weigh-in ${formatShortUK(editing)}`} allowDelete />
       )}
 
@@ -129,18 +131,25 @@ function WeighInForm(props: {
   initialKg?: number;
   title: string;
   allowDelete?: boolean;
+  /** The trend weight around this date, to catch typos like 36.5 for 63.5. */
+  expectedKg?: number;
+  isToday?: boolean;
   onDone: () => void;
 }) {
   const [kg, setKg] = useState(NaN);
   const [error, setError] = useState('');
   async function save(e: Event) {
     e.preventDefault();
+    const exp = props.expectedKg;
+    if (exp !== undefined && Math.abs(kg - exp) > Math.max(2.5, exp * 0.04) &&
+      !confirm(`${formatWeight(kg, props.unit)} is a long way from your trend (${formatWeight(exp, props.unit)}). Save it anyway?`)) return;
     try {
       const now = new Date();
       await repo.saveWeighIn({
         date: props.date,
         kg,
-        time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        // The time is only known for today's weigh-in; past days are entered later.
+        time: props.isToday ? `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` : undefined,
       });
       props.onDone();
     } catch (err) {
