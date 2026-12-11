@@ -1,10 +1,12 @@
 /**
- * Add to a meal: your foods, Open Food Facts search, barcode scan, recipes, saved
- * meals, quick-add, or a copy of yesterday's meal.
+ * Add to a meal: your foods, the UK food database, Open Food Facts search, barcode scan,
+ * recipes, saved meals, quick-add, an AI estimate, or a copy of yesterday's meal.
  */
 import { useState } from 'preact/hooks';
 import { addDays, type ISODate } from '../core/dates';
-import { sumNutrients } from '../core/nutrients';
+import { sumNutrients, type Nutrients } from '../core/nutrients';
+import { aiPrompt, parseAiReply, type AiItem } from '../data/aiImport';
+import { NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
 import { db } from '../data/db';
 import { recipeTotals, repo } from '../data/repo';
 import type { Food, LogEntry, Recipe, SavedMeal, Settings } from '../data/types';
@@ -14,7 +16,7 @@ import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
 import { FoodPicker } from '../ui/FoodPicker';
 import { kcal, parseNum } from '../ui/format';
 
-type Tab = 'foods' | 'recipes' | 'meals' | 'quick';
+type Tab = 'foods' | 'recipes' | 'meals' | 'quick' | 'ai';
 
 export function AddFood(props: { date: ISODate; meal: string; settings: Settings }) {
   const { date, meal, settings } = props;
@@ -42,6 +44,7 @@ export function AddFood(props: { date: ISODate; meal: string; settings: Settings
           { value: 'recipes', label: 'Recipes' },
           { value: 'meals', label: 'Meals' },
           { value: 'quick', label: 'Quick' },
+          { value: 'ai', label: 'AI' },
         ]}
         value={tab}
         onChange={setTab}
@@ -59,6 +62,7 @@ export function AddFood(props: { date: ISODate; meal: string; settings: Settings
       )}
       {tab === 'recipes' && <RecipeList onPick={(r) => navigate('logrecipe', date, meal, r.id!)} />}
       {tab === 'meals' && <SavedMealList date={date} meal={meal} />}
+      {tab === 'ai' && <AiImport date={date} meal={meal} />}
       {tab === 'quick' && (
         <QuickAdd onSave={async (n, name) => {
           await repo.quickAdd(date, meal, n, name);
@@ -119,8 +123,9 @@ function SavedMealList(props: { date: ISODate; meal: string }) {
   );
 }
 
-function QuickAdd(props: { onSave: (n: { kcal: number; protein?: number; carbs?: number; fat?: number }, name: string) => Promise<void> }) {
+function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void> }) {
   const [name, setName] = useState('');
+  const [more, setMore] = useState<NutrientText>({});
   const [cal, setCal] = useState('');
   const [p, setP] = useState('');
   const [c, setC] = useState('');
@@ -143,8 +148,10 @@ function QuickAdd(props: { onSave: (n: { kcal: number; protein?: number; carbs?:
         </button>
       )}
       <TextField label="Label (optional)" value={name} onInput={setName} placeholder="e.g. Meal deal" />
+      <p class="muted">Optional: anything else you know, for the whole amount you ate.</p>
+      <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} />
       <button class="btn primary block" disabled={!(k >= 0)}
-        onClick={() => props.onSave({ kcal: k, protein: opt(p), carbs: opt(c), fat: opt(f) }, name)}>
+        onClick={() => props.onSave({ ...nutrientsFromText(more), kcal: k, protein: opt(p), carbs: opt(c), fat: opt(f) }, name)}>
         Add
       </button>
     </Card>
@@ -269,5 +276,118 @@ export function LogRecipe(props: { date: ISODate; meal: string; recipeId: number
         }}>Add to diary</button>
       </Card>
     </main>
+  );
+}
+
+/**
+ * Log a meal from an AI's estimate: copy a prompt, paste it into any AI chat with a photo
+ * or description, paste the reply back. See data/aiImport.ts.
+ */
+function AiImport(props: { date: ISODate; meal: string }) {
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const [reply, setReply] = useState('');
+  const [removed, setRemoved] = useState<Set<number>>(new Set());
+  const [asOne, setAsOne] = useState(false);
+  const [oneName, setOneName] = useState('');
+  const [saveAs, setSaveAs] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  let parsed: { items: AiItem[]; warnings: string[] } | undefined;
+  let error = '';
+  if (reply.trim()) {
+    try {
+      parsed = parseAiReply(reply);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+  const items = parsed?.items.filter((_, i) => !removed.has(i)) ?? [];
+  const total = sumNutrients(items.map((i) => i.nutrients));
+  const label = (i: AiItem) => (i.grams ? `${i.name} (${Math.round(i.grams)} g)` : i.name);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(aiPrompt());
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  }
+
+  async function add() {
+    if (!items.length) return;
+    setSaving(true);
+    const entries = asOne
+      ? [{ name: oneName.trim() || items.map((i) => i.name).join(', ').slice(0, 80), nutrients: total }]
+      : items.map((i) => ({ name: label(i), nutrients: i.nutrients }));
+    for (const e of entries) await repo.quickAdd(props.date, props.meal, e.nutrients, e.name);
+    if (saveAs.trim()) await repo.saveMeal({ name: saveAs.trim(), items: entries.map((e) => ({ kind: 'quick' as const, ...e })) });
+    goBack('today', props.date);
+  }
+
+  return (
+    <>
+      <Card>
+        <h2>Log from an AI estimate</h2>
+        <ol class="steps">
+          <li>
+            <button class="btn small" onClick={copy}>{copied === 'yes' ? '✓ Prompt copied' : 'Copy the prompt'}</button>
+          </li>
+          <li>
+            Paste it into Claude, ChatGPT or another AI chat. After "What I ate:", add a photo and/or describe the meal
+            (the more detail, e.g. "200 g rice, 2 tbsp oil", the better).
+          </li>
+          <li>Copy the AI's whole reply and paste it below.</li>
+        </ol>
+        {copied === 'failed' && (
+          <details class="explainer" open>
+            <summary>Couldn't copy automatically. Select and copy this instead:</summary>
+            <textarea class="ai-text" readOnly rows={8} value={aiPrompt()} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
+          </details>
+        )}
+        <label class="field">
+          <span class="field-label">AI's reply</span>
+          <textarea class="ai-text" rows={6} value={reply} placeholder="Paste the reply here"
+            onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setRemoved(new Set()); }} />
+        </label>
+        {error && <p class="warning warning">{error}</p>}
+      </Card>
+
+      {parsed && (
+        <Card>
+          <h2>{items.length} item{items.length === 1 ? '' : 's'} · {kcal(total.kcal)} kcal</h2>
+          <div class="list">
+            {parsed.items.map((item, i) =>
+              removed.has(i) ? null : (
+                <div class="entry">
+                  <span class="entry-name">
+                    {label(item)}
+                    <span class="muted">
+                      {' '}· P {Math.round(item.nutrients.protein ?? 0)} · C {Math.round(item.nutrients.carbs ?? 0)} · F {Math.round(item.nutrients.fat ?? 0)} ·{' '}
+                      {Object.keys(item.nutrients).length} nutrients
+                    </span>
+                  </span>
+                  <span class="entry-kcal">{kcal(item.nutrients.kcal)}</span>
+                  <button class="icon-btn" aria-label={`Remove ${item.name}`} onClick={() => setRemoved(new Set([...removed, i]))}>×</button>
+                </div>
+              ),
+            )}
+          </div>
+          {parsed.warnings.map((w) => <p class="muted">{w}</p>)}
+          <p class="muted">
+            These are estimates. Check the portion sizes look right; they matter far more than anything else. You can edit
+            any item afterwards.
+          </p>
+          <label class="check">
+            <input type="checkbox" checked={asOne} onChange={() => setAsOne(!asOne)} /> Add as one entry instead of separate items
+          </label>
+          {asOne && <TextField label="Entry name" value={oneName} onInput={setOneName} placeholder="e.g. Chicken curry and rice" />}
+          <TextField label="Also save as a meal to reuse (optional)" value={saveAs} onInput={setSaveAs} placeholder="e.g. My chicken curry" />
+          <button class="btn primary block" disabled={!items.length || saving} onClick={add}>
+            Add {asOne ? '1 entry' : `${items.length} item${items.length === 1 ? '' : 's'}`} ({kcal(total.kcal)} kcal)
+          </button>
+        </Card>
+      )}
+    </>
   );
 }

@@ -212,6 +212,13 @@ export class Repo extends CoreRepo {
     return this.saveFood(food);
   }
 
+  /** Saves a food picked from the UK food database (or reuses the copy saved before). */
+  async saveCofidFood(food: Omit<Food, 'id' | 'createdAt' | 'updatedAt'>): Promise<number> {
+    const existing = await this.db.foods.filter((f) => f.cofidCode === food.cofidCode).first();
+    if (existing?.id !== undefined) return existing.id;
+    return this.saveFood(food);
+  }
+
   async findByBarcode(barcode: string): Promise<Food | undefined> {
     const clean = barcode.replace(/\D/g, '');
     return clean ? this.db.foods.where('barcode').equals(clean).first() : undefined;

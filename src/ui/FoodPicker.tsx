@@ -1,11 +1,12 @@
 /**
- * Find a food: your saved foods (filtered as you type), Open Food Facts search, or a
- * barcode scan. Whatever you pick is saved to your foods first, so it has an id and
- * works offline next time.
+ * Find a food: your saved foods and the built-in UK food database (both filtered as you
+ * type, offline), Open Food Facts search for branded products, or a barcode scan.
+ * Whatever you pick is saved to your foods first, so it has an id and works offline.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { db } from '../data/db';
 import { lookupBarcode, partialResults, searchFoods, type OffFood } from '../data/off';
+import { cofidToFood, loadCofid, searchCofid, type CofidFood } from '../data/cofid';
 import { repo } from '../data/repo';
 import type { Food } from '../data/types';
 import { useLive } from '../hooks';
@@ -28,11 +29,25 @@ export function FoodPicker(props: {
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  // The UK food database loads the first time you type.
+  const [cofid, setCofid] = useState<CofidFood[] | undefined>();
+  useEffect(() => {
+    if (!cofid && query.trim().length >= 2) loadCofid().then(setCofid, () => {});
+  }, [query, cofid]);
+
   const q = query.trim().toLowerCase();
   const local = foods
     .filter((f) => !q || `${f.name} ${f.brand ?? ''}`.toLowerCase().includes(q))
     .sort((a, b) => Number(b.favourite) - Number(a.favourite) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0) || a.name.localeCompare(b.name))
     .slice(0, q ? 50 : 30);
+  const savedCodes = new Set(foods.map((f) => f.cofidCode).filter(Boolean));
+  const generic = cofid && q.length >= 2 ? searchCofid(cofid, q, 25).filter((f) => !savedCodes.has(f.code)) : [];
+
+  async function pickCofid(f: CofidFood) {
+    setBusy(true);
+    const id = await repo.saveCofidFood(cofidToFood(f));
+    props.onPick((await db.foods.get(id))!);
+  }
 
   async function searchOnline(ukOnly = true) {
     if (query.trim().length < 2) return;
@@ -114,8 +129,26 @@ export function FoodPicker(props: {
         </>
       )}
 
+      {generic.length > 0 && (
+        <>
+          <h3 class="list-title">UK food database</h3>
+          <div class="list">
+            {generic.map((f) => (
+              <button class="entry" onClick={() => pickCofid(f)}>
+                <span class="entry-name">{f.name}</span>
+                <span class="entry-kcal muted">{kcal(f.per100g.kcal)} /100 g</span>
+              </button>
+            ))}
+          </div>
+          <p class="muted">
+            Everyday foods with full vitamins and minerals, from the UK government's McCance and Widdowson tables.
+            Works offline. For branded products, search Open Food Facts or scan the barcode.
+          </p>
+        </>
+      )}
+
       {q.length >= 2 && online.forQuery !== query.trim() && online.state !== 'loading' && (
-        <button class="btn block" onClick={() => searchOnline(true)}>Search Open Food Facts for "{query.trim()}"</button>
+        <button class="btn block" onClick={() => searchOnline(true)}>Search Open Food Facts for "{query.trim()}" (branded)</button>
       )}
       {online.state === 'loading' && <p class="muted center-text">Searching Open Food Facts…</p>}
       {online.state === 'error' && <p class="warning warning">{online.message}</p>}

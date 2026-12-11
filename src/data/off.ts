@@ -178,8 +178,13 @@ export async function searchFoods(query: string, ukOnly = true, signal?: AbortSi
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw e;
     try {
       return await newSearch(q, ukOnly, signal);
-    } catch {
-      throw e; // report the original problem
+    } catch (e2) {
+      if ((e2 as Error).name === 'AbortError') throw e2;
+      // Both searches failed: usually Open Food Facts being busy (their search is often overloaded).
+      throw new OffError(
+        `Open Food Facts search isn't working right now${e instanceof OffError && /\d{3}/.test(e.message) ? ` (${/error \d{3}/.exec(e.message)?.[0] ?? ''})` : ''}. ` +
+          `It's often busy; try again in a few minutes. Scanning a barcode uses a separate, more reliable service.`,
+      );
     }
   }
 }
@@ -202,7 +207,8 @@ async function legacySearch(q: string, ukOnly: boolean, signal?: AbortSignal): P
 /** Search-a-licious: https://search.openfoodfacts.org/docs */
 async function newSearch(q: string, ukOnly: boolean, signal?: AbortSignal): Promise<OffFood[]> {
   const params = new URLSearchParams({
-    q: ukOnly ? `${q} countries_tags:"en:united-kingdom"` : q,
+    // The country field is called `countries` in this service (not `countries_tags`).
+    q: ukOnly ? `${q} countries:"en:united-kingdom"` : q,
     langs: 'en',
     page_size: '30',
     fields: 'code,product_name,brands,nutriments,serving_size,serving_quantity,product_quantity,quantity',

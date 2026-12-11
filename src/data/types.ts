@@ -22,9 +22,12 @@ export interface ServingSize {
 
 export interface Food {
   id?: number;
-  source: 'off' | 'custom';
+  /** off = Open Food Facts; cofid = built-in UK food database; custom = entered by you. */
+  source: 'off' | 'custom' | 'cofid';
   /** EAN/UPC barcode, if known. */
   barcode?: string;
+  /** Food code in the UK food database (CoFID), for foods picked from it. */
+  cofidCode?: string;
   name: string;
   brand?: string;
   /** Nutrition per 100 g (or per 100 ml, treated as grams). */

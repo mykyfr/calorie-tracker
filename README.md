@@ -54,6 +54,17 @@ Everything is stored in the browser's IndexedDB on the phone. **More → Backup 
 A banner on Today reminds you to back up (every 2 weeks by default; change it or turn it off
 in **Settings**).
 
+## Food data
+
+- **UK food database** (built in, offline): about 2,900 everyday foods with full vitamins and minerals from
+  McCance and Widdowson's *The Composition of Foods Integrated Dataset* (CoFID 2019), Public Health England.
+  Contains public sector information licensed under the
+  [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+  `src/data/cofid-data.json` is generated from the official spreadsheet by `scripts/build-cofid.py`.
+- **Open Food Facts**: branded products and barcode lookups (Open Database Licence).
+- **AI estimates**: Add food → AI gives you a prompt to paste into any AI chat with a photo or description of a
+  meal; paste the reply back and every item is logged with all its nutrients. No API key needed.
+
 ## Where things are
 
 | Folder | What's in it |

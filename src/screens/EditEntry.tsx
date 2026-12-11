@@ -1,10 +1,16 @@
-/** Edit or delete a diary entry: change amount or meal; quick-adds can change their numbers. */
+/**
+ * Edit or delete a diary entry: change amount or meal. Quick-adds (and AI estimates) can
+ * change all their numbers, vitamins and minerals included. Food entries can pick up
+ * changes made to the food since (e.g. vitamins you added to it later).
+ */
 import { useState } from 'preact/hooks';
 import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack } from '../router';
+import { goBack, navigate } from '../router';
+import { scaleNutrients } from '../core/nutrients';
+import { NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
 import { Card, Header, NumField, TextField } from '../ui/components';
 import { fmtNutrient, kcal, parseNum } from '../ui/format';
 import { describeAmount } from './Today';
@@ -25,6 +31,14 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
   const [c, setC] = useState(n.carbs !== undefined ? String(n.carbs) : '');
   const [f, setF] = useState(n.fat !== undefined ? String(n.fat) : '');
   const isQuick = entry.kind === 'quick';
+  // Everything except the four main boxes, for the expandable sections.
+  const [more, setMore] = useState<NutrientText>(() => {
+    const { kcal: _k, protein: _p, carbs: _c, fat: _f, ...rest } = n;
+    return nutrientText(rest);
+  });
+  const food = useLive(() => (entry.kind === 'food' && entry.refId !== undefined ? db.foods.get(entry.refId) : undefined), [entry.refId], undefined);
+  const fresh = food && entry.grams !== undefined ? scaleNutrients(food.per100g, entry.grams) : undefined;
+  const differs = fresh !== undefined && JSON.stringify(round(fresh)) !== JSON.stringify(round(n));
   const opt = (s: string) => (Number.isFinite(parseNum(s)) ? parseNum(s) : undefined);
 
   async function save() {
@@ -32,7 +46,7 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
       await repo.updateEntry(entry.id!, {
         meal,
         name: name.trim() || 'Quick add',
-        nutrients: { kcal: opt(cal) ?? 0, protein: opt(p), carbs: opt(c), fat: opt(f) },
+        nutrients: { ...nutrientsFromText(more), kcal: opt(cal) ?? 0, protein: opt(p), carbs: opt(c), fat: opt(f) },
       });
     } else {
       const a = parseNum(amount);
@@ -60,6 +74,7 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
               <NumField label="Carbs" value={c} onInput={setC} suffix="g" />
               <NumField label="Fat" value={f} onInput={setF} suffix="g" />
             </div>
+            <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} />
           </>
         ) : (
           <>
@@ -73,6 +88,17 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
             <p class="muted">
               Protein {fmtNutrient('protein', n.protein)} · Carbs {fmtNutrient('carbs', n.carbs)} · Fat {fmtNutrient('fat', n.fat)}
             </p>
+            {food && (
+              <button class="link" onClick={() => navigate('food', food.id!)}>Edit this food (vitamins, minerals…)</button>
+            )}
+            {differs && (
+              <div class="banner">
+                <span>The food has changed since you logged this. Update this entry to match it?</span>
+                <button class="btn small" onClick={async () => { await repo.updateEntry(entry.id!, { nutrients: fresh! }); }}>
+                  Update entry
+                </button>
+              </div>
+            )}
           </>
         )}
         <label class="field">
@@ -86,4 +112,11 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
       <button class="btn danger block" onClick={remove}>Delete entry</button>
     </main>
   );
+}
+
+/** Rounds values so tiny floating-point differences don't count as a change. */
+function round(n: Record<string, number | undefined>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(n).sort()) if (n[k] !== undefined) out[k] = +n[k]!.toPrecision(4);
+  return out;
 }

@@ -100,6 +100,30 @@ describe('Open Food Facts requests', () => {
     expect(fetchMock.mock.calls[1]![0]).toMatch(/^https:\/\/world\.openfoodfacts\.org/);
   });
 
+  it('falls back to the new search service when the old one fails (e.g. 503)', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          hits: [{ code: '5000000000017', product_name: { en: 'Porridge Oats', main: 'Porridge Oats' }, brands: ['tesco'],
+            nutriments: { 'energy-kcal_100g': 375, proteins_100g: 11, carbohydrates_100g: 60, fat_100g: 8 } }],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+    const results = await searchFoods('porridge oats');
+    expect(results.map((r) => [r.name, r.brand, r.per100g.kcal])).toEqual([['Porridge Oats', 'tesco', 375]]);
+    const url = decodeURIComponent(fetchMock.mock.calls[1]![0] as string);
+    expect(url).toMatch(/^https:\/\/search\.openfoodfacts\.org\/search\?/);
+    expect(url).toContain('countries:"en:united-kingdom"');
+  });
+
+  it('says clearly when both searches are down', async () => {
+    vi.stubGlobal('fetch', respond({}, 503));
+    await expect(searchFoods('chicken')).rejects.toThrow(/search isn't working right now \(error 503\).*barcode/);
+  });
+
   it('friendly errors for rate limits and no connection', async () => {
     vi.stubGlobal('fetch', respond({}, 429));
     await expect(searchFoods('beans')).rejects.toThrow(/Too many searches/);

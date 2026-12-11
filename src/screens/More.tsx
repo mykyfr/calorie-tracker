@@ -31,6 +31,18 @@ export function More(props: { settings: Settings }) {
         </button>
       </div>
       <p class="muted center-text">All data is stored only on this device.</p>
+      <details class="explainer">
+        <summary>Food data sources</summary>
+        <p>
+          <strong>UK food database</strong>: McCance and Widdowson's The Composition of Foods Integrated Dataset (CoFID
+          2019), Public Health England. Contains public sector information licensed under the Open Government Licence v3.0.
+        </p>
+        <p>
+          <strong>Open Food Facts</strong>: branded products and barcodes, from openfoodfacts.org, available under the
+          Open Database Licence.
+        </p>
+        <p>% RI uses the UK adult Reference Intakes on food labels.</p>
+      </details>
     </main>
   );
 }

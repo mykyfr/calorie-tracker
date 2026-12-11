@@ -37,6 +37,10 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // The UK food database is one ~540 kB file, loaded only when you first search (and cached offline).
+    chunkSizeWarningLimit: 600,
+  },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
