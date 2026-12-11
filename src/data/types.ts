@@ -90,6 +90,8 @@ export interface LogEntry {
   unit: 'g' | 'portion' | 'serving';
   /** For unit 'serving': which serving size was used. */
   servingLabel?: string;
+  /** Total weight in grams, when known (used to rescale when you edit the amount). */
+  grams?: number;
   /** Total nutrients for this entry (already scaled to the amount). */
   nutrients: Nutrients;
   createdAt: number;
@@ -129,6 +131,8 @@ export interface Profile {
   birthDate: ISODate;
   heightCm: number;
   activityFactor: number;
+  /** Weight entered at setup, used by the formula until there are weigh-ins. */
+  startWeightKg: number;
 }
 
 export interface Settings {
@@ -140,6 +144,7 @@ export interface Settings {
   energyPerKg: number;
   windowDays: number;
   settleDays: number;
+  /** Protein target in g per kg of body weight (unset = no protein target). */
   proteinGPerKg?: number;
   meals: MealDef[];
   lastBackupAt?: number;

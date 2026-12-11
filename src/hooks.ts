@@ -1,0 +1,39 @@
+/** Preact hooks for reading live data from the database. */
+import { useEffect, useState } from 'preact/hooks';
+import { liveQuery } from 'dexie';
+import { db } from './data/db';
+import { DEFAULT_SETTINGS, type Settings } from './data/types';
+import { logicalDate, type ISODate } from './core/dates';
+
+/**
+ * Runs a database query and re-runs it automatically whenever the data it read changes.
+ * Returns `initial` until the first result arrives.
+ */
+export function useLive<T>(query: () => Promise<T> | T, deps: unknown[], initial: T): T {
+  const [value, setValue] = useState<T>(initial);
+  useEffect(() => {
+    const sub = liveQuery(query).subscribe({
+      next: (v) => setValue(() => v),
+      error: (e) => console.error('Live query failed', e),
+    });
+    return () => sub.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return value;
+}
+
+/** Settings (undefined while loading). */
+export function useSettings(): Settings | undefined {
+  return useLive<Settings | undefined>(() => db.getSettings(), [], undefined);
+}
+
+/** Today's diary date, honouring the day-start hour, and updating when it rolls over. */
+export function useToday(dayStartHour = DEFAULT_SETTINGS.dayStartHour): ISODate {
+  const [today, setToday] = useState(() => logicalDate(new Date(), dayStartHour));
+  useEffect(() => {
+    setToday(logicalDate(new Date(), dayStartHour));
+    const timer = setInterval(() => setToday(logicalDate(new Date(), dayStartHour)), 60_000);
+    return () => clearInterval(timer);
+  }, [dayStartHour]);
+  return today;
+}

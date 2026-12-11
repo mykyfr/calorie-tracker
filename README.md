@@ -16,12 +16,25 @@ npm run sim-report # re-run the algorithm simulations -> docs/algorithm-test-res
 npm run build      # production build into dist/
 ```
 
+## Put it on your phone (GitHub Pages)
+
+1. One-time: on GitHub open the repo → **Settings → Pages** → under "Build and deployment" set
+   **Source** to **GitHub Actions**.
+2. Every push to `main` runs the tests, builds the app and publishes it to
+   `https://<your-username>.github.io/calorie-tracker/` (see `.github/workflows/deploy.yml`).
+3. On your Android phone, open that link in **Chrome** → ⋮ menu → **Add to home screen / Install app**.
+   It then opens full-screen and works offline. Updates arrive automatically the next time you open it.
+
+Your data never leaves the phone: GitHub only hosts the app's code.
+
 ## Where things are
 
 | Folder | What's in it |
 |---|---|
 | `src/core/` | Pure logic with no UI: dates, units, nutrients, the formula, trend weight, **the maintenance algorithm (`tdee.ts`)**, goals, and the data simulator |
-| `src/data/` | The on-device database (IndexedDB via Dexie) and the stored data types |
+| `src/data/` | The on-device database (IndexedDB via Dexie), data actions (`repo.ts`), estimate service, backup |
+| `src/screens/` | One file per screen (Today, Add food, Weight, Insights, More…) |
+| `src/ui/` | Shared UI pieces and formatting helpers |
 | `tests/` | Unit tests and simulated-person scenarios |
 | `scripts/` | The simulation report script |
 | `docs/` | Algorithm test results |

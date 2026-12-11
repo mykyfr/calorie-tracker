@@ -27,7 +27,7 @@ export interface NutrientDef {
 
 const g = 1, mg = 1000, ug = 1_000_000;
 
-export const NUTRIENTS = [
+const NUTRIENT_LIST = [
   // Main: shown everywhere
   { id: 'kcal', label: 'Energy', group: 'main', displayUnit: 'kcal', factor: 1, off: 'energy-kcal', ri: 2000 },
   { id: 'protein', label: 'Protein', group: 'main', displayUnit: 'g', factor: g, off: 'proteins', ri: 50 },
@@ -79,7 +79,10 @@ export const NUTRIENTS = [
   { id: 'water', label: 'Water', group: 'other', displayUnit: 'g', factor: g, off: 'water' },
 ] as const satisfies readonly NutrientDef[];
 
-export type NutrientId = (typeof NUTRIENTS)[number]['id'];
+export type NutrientId = (typeof NUTRIENT_LIST)[number]['id'];
+
+/** All nutrients, in display order. */
+export const NUTRIENTS: readonly (NutrientDef & { id: NutrientId })[] = NUTRIENT_LIST;
 
 /** Nutrient amounts. Missing keys mean "unknown", not zero. */
 export type Nutrients = Partial<Record<NutrientId, number>>;

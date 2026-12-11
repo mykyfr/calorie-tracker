@@ -1,48 +1,94 @@
 /**
- * Stage 1 placeholder: shows the algorithm running on a simulated month of data.
- * Stage 2 replaces this with the real Today / Weight / Insights / More screens.
+ * App shell: picks the screen from the URL and shows the bottom tab bar.
+ *
+ * Routes:
+ *   #/today[/date]            diary (default)
+ *   #/add/date/meal           add food or quick-add
+ *   #/log/date/meal/foodId    choose amount
+ *   #/entry/id                edit a diary entry
+ *   #/food/new|id[/date/meal] create/edit a food
+ *   #/nutrition/date          all nutrients for a day
+ *   #/weight  #/insights
+ *   #/more[/profile|foods|settings|backup]
  */
-import { DEFAULT_SIM, simulate } from './core/simulate';
-import { estimateTdee } from './core/tdee';
-import { formulaTdee, FORMULA_SD_KCAL } from './core/bmr';
-import { formatUK } from './core/dates';
-import { roundKcal } from './core/units';
+import { useSettings, useToday } from './hooks';
+import { useRoute } from './router';
+import { Today } from './screens/Today';
+import { AddFood, LogAmount } from './screens/AddFood';
+import { EditEntry } from './screens/EditEntry';
+import { FoodEditor } from './screens/FoodEditor';
+import { Nutrition } from './screens/Nutrition';
+import { Weight } from './screens/Weight';
+import { Insights } from './screens/Insights';
+import { BackupScreen, FoodsScreen, More, ProfileScreen, SettingsScreen } from './screens/More';
+import { Setup } from './screens/Setup';
+
+const TABS = [
+  { id: 'today', label: 'Today', icon: '🍽️' },
+  { id: 'weight', label: 'Weight', icon: '⚖️' },
+  { id: 'insights', label: 'Insights', icon: '📈' },
+  { id: 'more', label: 'More', icon: '☰' },
+];
+
+const isDate = (s: string | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 export function App() {
-  const formula = formulaTdee({ sex: 'male', weightKg: 63, heightCm: 177.8, ageYears: 21 }, 1.55);
-  const sim = simulate({
-    ...DEFAULT_SIM,
-    seed: 7,
-    days: 35,
-    trueTdee: () => 2700,
-    plannedIntake: () => 3000,
-    phases: [{ day: 0, glycogenShiftKg: 0.8 }],
-  });
-  const est = estimateTdee({
-    asOf: sim.dates[sim.dates.length - 1]!,
-    days: sim.days,
-    weighIns: sim.weighIns,
-    phaseStarts: sim.phaseStarts,
-    formulaKcal: formula,
-    formulaSd: FORMULA_SD_KCAL,
-  });
+  const settings = useSettings();
+  const today = useToday(settings?.dayStartHour);
+  const route = useRoute();
+
+  if (!settings) return null; // loading (a few milliseconds)
+  if (!settings.profile) return <Setup today={today} settings={settings} />;
+
+  const [section = 'today', a, b, c] = route;
+  let screen;
+  switch (section) {
+    case 'add':
+      screen = isDate(a) && b ? <AddFood date={a} meal={b} settings={settings} /> : null;
+      break;
+    case 'log':
+      screen = isDate(a) && b && c ? <LogAmount date={a} meal={b} foodId={Number(c)} settings={settings} /> : null;
+      break;
+    case 'entry':
+      screen = a ? <EditEntry id={Number(a)} settings={settings} /> : null;
+      break;
+    case 'food':
+      screen = a ? <FoodEditor foodId={a} date={isDate(b) ? b : undefined} meal={c} /> : null;
+      break;
+    case 'nutrition':
+      screen = isDate(a) ? <Nutrition date={a} /> : null;
+      break;
+    case 'weight':
+      screen = <Weight today={today} settings={settings} />;
+      break;
+    case 'insights':
+      screen = <Insights today={today} settings={settings} />;
+      break;
+    case 'more':
+      screen =
+        a === 'profile' ? <ProfileScreen today={today} settings={settings} />
+        : a === 'foods' ? <FoodsScreen />
+        : a === 'settings' ? <SettingsScreen settings={settings} />
+        : a === 'backup' ? <BackupScreen settings={settings} />
+        : <More settings={settings} />;
+      break;
+  }
+  // Default / unknown route: today's diary. A date in the future isn't allowed.
+  screen ??= <Today date={isDate(a) && section === 'today' && a <= today ? a : today} today={today} settings={settings} />;
+
+  const activeTab = TABS.some((t) => t.id === section) ? section : section === 'nutrition' || section === 'add' || section === 'log' || section === 'entry' ? 'today' : section === 'food' ? 'more' : 'today';
 
   return (
-    <main>
-      <h1>Calorie Tracker: stage 1</h1>
-      <div class="card">
-        <div class="muted">Your starting (formula) estimate</div>
-        <div class="big">{roundKcal(formula)} kcal</div>
-        <div class="muted">Mifflin-St Jeor × 1.55 (moderately active)</div>
-      </div>
-      <div class="card">
-        <div class="muted">Demo: simulated 5-week bulk (true maintenance 2,700), as of {formatUK(est.asOf)}</div>
-        <div class="big">{roundKcal(est.kcal)} kcal</div>
-        <div class="muted">
-          80% range {roundKcal(est.low)}–{roundKcal(est.high)} · confidence {est.confidence} ·{' '}
-          {Math.round(est.dataWeight * 100)}% from data
-        </div>
-      </div>
-    </main>
+    <>
+      {screen}
+      <nav class="tabbar">
+        {TABS.map((t) => (
+          <a href={`#/${t.id}`} class={activeTab === t.id ? 'on' : ''} aria-current={activeTab === t.id ? 'page' : undefined}>
+            <span aria-hidden="true">{t.icon}</span>
+            {t.label}
+          </a>
+        ))}
+      </nav>
+    </>
   );
 }
