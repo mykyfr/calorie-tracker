@@ -22,8 +22,13 @@ npm run build      # production build into dist/
    **Source** to **GitHub Actions**.
 2. Every push to `main` runs the tests, builds the app and publishes it to
    `https://<your-username>.github.io/calorie-tracker/` (see `.github/workflows/deploy.yml`).
-3. On your Android phone, open that link in **Chrome** → ⋮ menu → **Add to home screen / Install app**.
+3. On your Android phone, open that link and install it:
+   - **Chrome**: ⋮ menu → **Install app** (or **Add to home screen**).
+   - **Firefox**: ⋮ menu (bottom-right if your address bar is at the bottom) → **Add app to Home screen**
+     (called **Install** or **Add to Home screen** in some versions). In newer versions it may be inside
+     **More** or the **Share** menu.
    It then opens full-screen and works offline. Updates arrive automatically the next time you open it.
+   Barcode scanning works in both: Chrome has a built-in reader, and other browsers use one bundled with the app.
 
 Your data never leaves the phone: GitHub only hosts the app's code.
 

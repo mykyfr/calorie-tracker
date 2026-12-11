@@ -1,7 +1,13 @@
 /**
- * Barcode scanner using the phone camera and the browser's built-in BarcodeDetector
- * (available in Chrome on Android). A code must be read twice in a row before it's
- * accepted, which filters out misreads. You can always type the number instead.
+ * Barcode scanner using the phone camera.
+ *
+ * Chrome on Android has a built-in barcode reader (BarcodeDetector). Firefox and some
+ * other browsers don't, so for them a reader compiled to WebAssembly (ZXing, the same
+ * engine many scanning apps use) is loaded instead. It's bundled with the app, so it works
+ * offline and nothing is fetched from anywhere else. It's only loaded when needed.
+ *
+ * A code must be read twice in a row before it's accepted, which filters out misreads.
+ * You can always type the number instead.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -15,6 +21,33 @@ interface BarcodeDetectorCtor {
 
 const WANTED = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 
+/** The browser's own reader if it can read food barcodes, otherwise the bundled one. */
+async function getDetector(): Promise<BarcodeDetectorLike | undefined> {
+  const Native = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  if (Native) {
+    try {
+      const supported = await Native.getSupportedFormats();
+      const formats = WANTED.filter((f) => supported.includes(f));
+      if (formats.length > 0) return new Native({ formats });
+    } catch {
+      /* fall through to the bundled reader */
+    }
+  }
+  try {
+    const [{ BarcodeDetector, prepareZXingModule }, { default: wasmUrl }] = await Promise.all([
+      import('barcode-detector/ponyfill'),
+      import('zxing-wasm/reader/zxing_reader.wasm?url'),
+    ]);
+    prepareZXingModule({
+      overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasmUrl : prefix + path) },
+      fireImmediately: true,
+    });
+    return new BarcodeDetector({ formats: WANTED as never }) as BarcodeDetectorLike;
+  } catch {
+    return undefined;
+  }
+}
+
 type Status = 'starting' | 'scanning' | 'unsupported' | 'denied' | 'error';
 
 export function Scanner(props: { onCode: (code: string) => void; onClose: () => void }) {
@@ -25,8 +58,7 @@ export function Scanner(props: { onCode: (code: string) => void; onClose: () => 
   const trackRef = useRef<MediaStreamTrack | null>(null);
 
   useEffect(() => {
-    const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('unsupported');
       return;
     }
@@ -36,10 +68,9 @@ export function Scanner(props: { onCode: (code: string) => void; onClose: () => 
 
     (async () => {
       try {
-        const supported = await Detector.getSupportedFormats();
-        const formats = WANTED.filter((f) => supported.includes(f));
-        if (formats.length === 0) return setStatus('unsupported');
-        const detector = new Detector({ formats });
+        const detector = await getDetector();
+        if (stopped) return;
+        if (!detector) return setStatus('unsupported');
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
@@ -108,7 +139,7 @@ export function Scanner(props: { onCode: (code: string) => void; onClose: () => 
           {status === 'starting' && 'Starting camera…'}
           {status === 'scanning' && 'Point the camera at the barcode'}
           {status === 'unsupported' && "This browser can't scan barcodes. Type the number below instead."}
-          {status === 'denied' && 'Camera permission was refused. Allow it in Chrome site settings, or type the number below.'}
+          {status === 'denied' && "Camera permission was refused. Allow the camera in your browser's site settings, or type the number below."}
           {status === 'error' && "Couldn't start the camera. Type the number below instead."}
         </div>
       </div>
