@@ -18,7 +18,7 @@ export function Setup(props: { today: ISODate; settings: Settings }) {
         settings={props.settings}
         submitLabel="Start tracking"
         onSubmit={async (r) => {
-          await db.saveSettings({ weightUnit: r.weightUnit, proteinGPerKg: r.proteinGPerKg });
+          await db.saveSettings({ weightUnit: r.weightUnit, proteinGPerKg: r.proteinGPerKg, goalWeightKg: r.goalWeightKg });
           await repo.setGoal(props.today, r.goal.type, r.goal.weeklyRateKg);
           await repo.saveProfile(r.profile);
           location.hash = '#/today';

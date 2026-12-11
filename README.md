@@ -65,6 +65,18 @@ in **Settings**).
 - **AI estimates**: Add food → AI gives you a prompt to paste into any AI chat with a photo or description of a
   meal; paste the reply back and every item is logged with all its nutrients. No API key needed.
 
+## Handy features
+
+- **Today**: tap the date to jump to any day, or swipe left/right to move between days. A day note box sits under
+  the "anything unusual" tags. From Tuesday on, a "This week" line shows your average so far and what to eat for the
+  rest of the week to still average your target (only complete days count, and it never suggests more than 20% above
+  or below target).
+- **Adding food** starts at the amount you had last time, or the first serving size.
+- **Past entries** have a "Log this again today" button.
+- **Goal weight** (More → Profile and goal): the Weight and Insights screens show progress and roughly when you'll
+  get there, at your recent trend rate (or your planned rate if there isn't enough data yet).
+- **Restoring a backup** first saves a copy of what's on the phone now to Downloads.
+
 ## Vitamins and minerals report
 
 Insights → *See all vitamins and minerals* (or Today → Full nutrition → *See the last 7 days*) shows your

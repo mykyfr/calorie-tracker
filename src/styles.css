@@ -58,7 +58,13 @@ button, input, select { font: inherit; color: inherit; }
 .topbar h1 { flex: 1; margin: 0; font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-spacer { width: 8px; }
 .datebar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.datebar-mid { text-align: center; }
+.datebar-mid { text-align: center; position: relative; cursor: pointer; padding: 2px 14px; border-radius: 10px; }
+.datebar-mid:active { background: var(--card); }
+.datebar-caret { font-size: 0.7em; color: var(--muted); vertical-align: middle; }
+.datebar-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
+.pace { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 0.9rem; line-height: 1.4; }
+.pace.good { color: var(--good); }
+.hint { margin: -4px 0 6px; }
 .datebar-title { font-weight: 700; font-size: 1.2rem; }
 
 /* Forms */
@@ -146,8 +152,9 @@ th.num { text-align: right; }
   padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
 .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px;
   color: var(--muted); text-decoration: none; font-size: 0.75rem; }
-.tabbar a span { font-size: 1.25rem; }
+.tab-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabbar a.on { color: var(--accent); }
+.tabbar a.on .tab-icon { stroke-width: 2.2; }
 
 /* Stage 3: search, scanner, recipes */
 .search-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
@@ -186,9 +193,12 @@ th.num { text-align: right; }
 .week { border-top: 1px solid var(--line); padding: 10px 0; }
 .week:first-of-type { border-top: 0; }
 .week-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
-.week-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.week-grid div { display: flex; flex-direction: column; }
-.week-grid .muted { font-size: 0.75rem; }
+.week-head { align-items: baseline; gap: 8px; }
+.week-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.week-main strong { font-size: 1.15rem; }
+.week-diff { font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.week-diff.good { color: var(--good); } .week-diff.warn { color: var(--warn); }
+.week-sub { margin-top: 3px; }
 
 /* AI import */
 textarea.ai-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.9rem; color: inherit; background: var(--bg);
@@ -219,3 +229,16 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .focus-item { margin: 10px 0; }
 .focus-item p { margin: 2px 0 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.goal-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.goal-head strong { font-size: 1.2rem; }
+.goal-line { margin: 10px 0 2px; }
+.goal-ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 0.8rem; }
+.nutri-table.cols { table-layout: fixed; }
+.nutri-table.cols td:nth-child(2) { width: 6.5em; }
+.nutri-table.cols td:nth-child(3) { width: 3.6em; }
+.nutri-table.cols td:nth-child(4) { width: 3.2em; color: var(--muted); font-size: 0.82rem; }
+.nutri-table.cols td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pct { color: var(--muted); font-size: 0.88rem; }
+.pct.good { color: var(--good); } .pct.warn { color: var(--warn); } .pct.bad { color: var(--bad); }
+.menu-label { display: block; }
+.menu-sub { display: block; margin-top: 2px; font-size: 0.8rem; }

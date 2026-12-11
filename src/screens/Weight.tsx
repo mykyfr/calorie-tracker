@@ -2,18 +2,21 @@
  * Weigh-ins: enter today's weight, see the smoothed trend (chart and numbers), and the history.
  */
 import { useState } from 'preact/hooks';
-import { addDays, formatShortUK, type ISODate } from '../core/dates';
+import { addDays, daysBetween, formatShortUK, type ISODate } from '../core/dates';
+import { goalEta } from '../core/goals';
+import type { TrendPoint } from '../core/trend';
 import { computeTrend, trendOn } from '../core/trend';
 import { formatWeight, formatWeightChange } from '../core/units';
 import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { Settings, WeighIn } from '../data/types';
 import { useLive } from '../hooks';
-import { Card, Explainer, Segmented, UKDateField } from '../ui/components';
+import { Card, Explainer, Progress, Segmented, UKDateField } from '../ui/components';
 import { TimeChart } from '../ui/Chart';
 import { COLORS, RANGE_OPTIONS, type RangeDays } from './Insights';
 import { formatShortUK as fmtShort } from '../core/dates';
 import { WeightField } from '../ui/WeightField';
+import { navigate } from '../router';
 
 export function Weight(props: { today: ISODate; settings: Settings }) {
   const { today, settings } = props;
@@ -56,6 +59,8 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
           )}
         </Card>
       )}
+
+      <GoalWeightCard today={today} settings={settings} trend={trend} />
 
       {trend.length >= 2 && (
         <Card>
@@ -176,4 +181,79 @@ function WeighInForm(props: {
 
 function AddPastWeighIn(props: { today: ISODate; onPick: (d: ISODate) => void }) {
   return <UKDateField label="Add or edit another day" value="" max={props.today} onChange={props.onPick} submitLabel="Open" />;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** Trend change per week over the last 4 weeks (needs at least 2 weeks of trend). */
+export function recentRate(trend: TrendPoint[], today: ISODate): number | undefined {
+  const latest = trend[trend.length - 1];
+  const first = trend[0];
+  if (!latest || !first) return undefined;
+  const fromDate = first.date > addDays(today, -28) ? first.date : addDays(today, -28);
+  const days = daysBetween(fromDate, latest.date);
+  const start = trendOn(trend, fromDate);
+  if (days < 14 || start === undefined) return undefined;
+  return ((latest.trend - start) / days) * 7;
+}
+
+/** Progress towards the goal weight (if one is set), and a rough date. */
+export function GoalWeightCard(props: { today: ISODate; settings: Settings; trend?: TrendPoint[]; compact?: boolean }) {
+  const { today, settings } = props;
+  const goal = useLive(() => repo.goalOn(today), [today], undefined);
+  // Without a trend passed in, load every weigh-in so the start weight is the real start.
+  const own = useLive(async () => (props.trend ? [] : db.weighIns.orderBy('date').toArray()), [!!props.trend], [] as WeighIn[]);
+  const trend = props.trend ?? computeTrend(own);
+  const goalKg = settings.goalWeightKg;
+  const latest = trend[trend.length - 1];
+  const unit = settings.weightUnit;
+  if (!goalKg) {
+    return props.compact ? null : (
+      <button class="btn ghost block" onClick={() => navigate('more', 'profile')}>
+        + Set a goal weight, to see your progress and when you'll get there
+      </button>
+    );
+  }
+  const current = latest?.trend ?? settings.profile?.startWeightKg;
+  if (current === undefined) return null;
+  const startKg = trend[0]?.trend ?? settings.profile?.startWeightKg ?? current;
+  const plannedSigned = goal && goal.type !== 'maintain' ? goal.weeklyRateKg : undefined;
+  const eta = goalEta({ currentKg: current, goalKg, recentRateKg: recentRate(trend, today), plannedRateKg: plannedSigned });
+  // Share of the way from your first trend weight to the goal (0–1).
+  const frac = goalKg !== startKg ? Math.max(0, Math.min(1, (current - startKg) / (goalKg - startKg))) : 1;
+  const when = eta.weeks !== undefined ? addDays(today, Math.round(eta.weeks * 7)) : undefined;
+  const [y, m] = when ? when.split('-') : [];
+
+  return (
+    <Card>
+      <div class="goal-head">
+        <span class="muted">Goal weight</span>
+        <strong>{formatWeight(goalKg, unit)}</strong>
+      </div>
+      {eta.reached ? (
+        <p>You've reached your goal weight. Nice work. Change it in More → Profile and goal.</p>
+      ) : (
+        <>
+          <Progress value={frac} max={1} label="Progress to goal weight" />
+          <div class="goal-ends muted"><span>{formatWeight(startKg, unit)} start</span><span>{Math.round(frac * 100)}% of the way</span></div>
+          <p class="goal-line">
+            <strong>{formatWeight(Math.abs(eta.toGoKg), unit)}</strong> to {eta.toGoKg > 0 ? 'gain' : 'lose'}
+            {when && eta.weeks! <= 260 && (
+              <>
+                {' '}· about <strong>{Math.round(eta.weeks!)} week{Math.round(eta.weeks!) === 1 ? '' : 's'}</strong>, around{' '}
+                {MONTHS[Number(m) - 1]} {y}
+              </>
+            )}
+          </p>
+          <p class="muted">
+            {eta.basis === 'recent'
+              ? `At your trend rate over the last few weeks (${formatWeightChange(eta.rateKgPerWeek!, unit)}/week).`
+              : eta.basis === 'planned'
+                ? `At your planned ${formatWeight(Math.abs(eta.rateKgPerWeek!), unit)} a week (not enough trend data yet, or it's flat).`
+                : "Set a gain or loss goal to see when you'll get there."}
+          </p>
+        </>
+      )}
+    </Card>
+  );
 }

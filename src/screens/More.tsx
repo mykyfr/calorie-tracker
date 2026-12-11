@@ -16,19 +16,28 @@ import { ProfileForm } from './ProfileForm';
 
 export function More(props: { settings: Settings }) {
   const last = props.settings.lastBackupAt;
+  const counts = useLive(
+    async () => ({ foods: await db.foods.count(), recipes: await db.recipes.count(), meals: await db.savedMeals.count() }),
+    [],
+    undefined,
+  );
+  const item = (label: string, sub: string | undefined, go: () => void) => (
+    <button onClick={go}>
+      <span class="menu-label">{label}</span>
+      {sub && <span class="muted menu-sub">{sub}</span>}
+    </button>
+  );
+  const plural = (n: number | undefined, word: string) => (n === undefined ? undefined : `${n} ${word}${n === 1 ? '' : 's'}`);
   return (
     <main class="page">
       <h1>More</h1>
       <div class="menu">
-        <button onClick={() => navigate('more', 'profile')}>Profile and goal</button>
-        <button onClick={() => navigate('more', 'foods')}>My foods</button>
-        <button onClick={() => navigate('more', 'recipes')}>Recipes</button>
-        <button onClick={() => navigate('more', 'meals')}>Saved meals</button>
-        <button onClick={() => navigate('more', 'settings')}>Settings</button>
-        <button onClick={() => navigate('more', 'backup')}>
-          Backup and data
-          <span class="muted"> · {last ? `last ${formatUK(toISODate(new Date(last)))}` : 'never backed up'}</span>
-        </button>
+        {item('Profile and goal', 'Height, activity, goal, goal weight, protein', () => navigate('more', 'profile'))}
+        {item('My foods', `${plural(counts?.foods, 'food') ?? ''} · edit, add vitamins, favourite`, () => navigate('more', 'foods'))}
+        {item('Recipes', `${plural(counts?.recipes, 'recipe') ?? ''} · home-made dishes from your foods`, () => navigate('more', 'recipes'))}
+        {item('Saved meals', `${plural(counts?.meals, 'meal') ?? ''} · add a usual meal in one tap`, () => navigate('more', 'meals'))}
+        {item('Settings', 'Units, day start time, maintenance maths, reminders', () => navigate('more', 'settings'))}
+        {item('Backup and data', last ? `Last backup ${formatUK(toISODate(new Date(last)))} · export, restore, CSV` : 'Never backed up · export, restore, CSV', () => navigate('more', 'backup'))}
       </div>
       <p class="muted center-text">All data is stored only on this device.</p>
       <details class="explainer">
@@ -41,7 +50,10 @@ export function More(props: { settings: Settings }) {
           <strong>Open Food Facts</strong>: branded products and barcodes, from openfoodfacts.org, available under the
           Open Database Licence.
         </p>
-        <p>% RI uses the UK adult Reference Intakes on food labels.</p>
+        <p>
+          Vitamin and mineral targets: UK Reference Nutrient Intakes for your sex and age (COMA 1991), SACN advice for
+          vitamin D and fibre, and UK limits for salt, saturated fat and alcohol.
+        </p>
       </details>
     </main>
   );
@@ -65,7 +77,7 @@ export function ProfileScreen(props: { today: ISODate; settings: Settings }) {
         currentWeightKg={trendKg}
         submitLabel="Save"
         onSubmit={async (r) => {
-          await db.saveSettings({ weightUnit: r.weightUnit, proteinGPerKg: r.proteinGPerKg, profile: r.profile });
+          await db.saveSettings({ weightUnit: r.weightUnit, proteinGPerKg: r.proteinGPerKg, goalWeightKg: r.goalWeightKg, profile: r.profile });
           await repo.setGoal(props.today, r.goal.type, r.goal.weeklyRateKg);
           goBack('more');
         }}
@@ -179,7 +191,11 @@ export function BackupScreen(props: { today: ISODate; settings: Settings }) {
   async function doImport(file: File) {
     try {
       const backup = validateBackup(JSON.parse(await file.text()));
-      if (!confirm(`Replace ALL current data with the backup from ${formatUK(toISODate(new Date(backup.exportedAt)))}? This can't be undone.`)) return;
+      const hasData = (await db.entries.count()) + (await db.weighIns.count()) > 0;
+      if (!confirm(`Replace ALL current data with the backup from ${formatUK(toISODate(new Date(backup.exportedAt)))}?` +
+        (hasData ? ' A copy of your current data is saved to Downloads first, just in case.' : ''))) return;
+      // Safety net: keep what's on the phone now before it's replaced.
+      if (hasData) downloadFile(backupFileName().replace('.json', '-before-restore.json'), await backupText());
       await restoreBackup(db, backup);
       setMsg('Backup restored.');
     } catch (err) {
@@ -214,7 +230,7 @@ export function BackupScreen(props: { today: ISODate; settings: Settings }) {
       <Card>
         <h2>Full backup</h2>
         <p>
-          Your data lives only on this phone. If you clear Chrome's data for this site, uninstall the app or lose the
+          Your data lives only on this phone. If you clear the browser's data for this site, uninstall the app or lose the
           phone, it's gone. Back up now and then, and keep the file somewhere safe, e.g. Google Drive.
         </p>
         {canShare && <button class="btn primary block" disabled={busy} onClick={doShare}>Back up to Drive, email…</button>}

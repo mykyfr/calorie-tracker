@@ -85,3 +85,36 @@ export function dailyTarget(
   const proteinG = goal.proteinGPerKg ? goal.proteinGPerKg * bodyWeightKg : undefined;
   return { kcal, dailyDelta, proteinG, warnings };
 }
+
+export interface GoalEta {
+  /** Signed kg still to go (positive = to gain). */
+  toGoKg: number;
+  reached: boolean;
+  /** Weeks to go at `rateKgPerWeek`, if you're heading the right way. */
+  weeks?: number;
+  rateKgPerWeek?: number;
+  /** Which rate the estimate uses. */
+  basis?: 'recent' | 'planned';
+}
+
+/**
+ * How far you are from a goal weight and roughly when you'll get there.
+ * Uses your recent trend rate when it's heading the right way (at least 0.03 kg/week),
+ * otherwise the planned weekly rate from your goal.
+ */
+export function goalEta(opts: { currentKg: number; goalKg: number; recentRateKg?: number; plannedRateKg?: number }): GoalEta {
+  const toGoKg = opts.goalKg - opts.currentKg;
+  if (Math.abs(toGoKg) < 0.1) return { toGoKg, reached: true };
+  const dir = Math.sign(toGoKg);
+  const recent = opts.recentRateKg;
+  let rate: number | undefined;
+  let basis: GoalEta['basis'];
+  if (recent !== undefined && Math.sign(recent) === dir && Math.abs(recent) >= 0.03) {
+    rate = Math.abs(recent);
+    basis = 'recent';
+  } else if (opts.plannedRateKg && opts.plannedRateKg > 0) {
+    rate = opts.plannedRateKg;
+    basis = 'planned';
+  }
+  return { toGoKg, reached: false, ...(rate ? { weeks: Math.abs(toGoKg) / rate, rateKgPerWeek: rate * dir, basis } : {}) };
+}

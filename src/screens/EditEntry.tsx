@@ -8,20 +8,21 @@ import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, navigate } from '../router';
+import { goBack, navigate, replace } from '../router';
+import type { ISODate } from '../core/dates';
 import { scaleNutrients } from '../core/nutrients';
 import { NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
 import { Card, Header, NumField, TextField } from '../ui/components';
 import { fmtNutrient, kcal, parseNum } from '../ui/format';
 import { describeAmount } from './Today';
 
-export function EditEntry(props: { id: number; settings: Settings }) {
+export function EditEntry(props: { id: number; settings: Settings; today: ISODate }) {
   const entry = useLive(() => db.entries.get(props.id), [props.id], undefined);
   if (!entry) return <main class="page"><Header title="Entry" back /><p class="muted">This entry no longer exists.</p></main>;
-  return <EntryForm key={entry.id} entry={entry} settings={props.settings} />;
+  return <EntryForm key={entry.id} entry={entry} settings={props.settings} today={props.today} />;
 }
 
-function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings }) {
+function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Settings; today: ISODate }) {
   const [amount, setAmount] = useState(String(+entry.amount.toFixed(2)));
   const [meal, setMeal] = useState(entry.meal);
   const [name, setName] = useState(entry.name);
@@ -109,6 +110,14 @@ function EntryForm({ entry, settings }: { entry: LogEntry; settings: Settings })
         </label>
         <button class="btn primary block" onClick={save}>Save</button>
       </Card>
+      {entry.date !== today && (
+        <button class="btn block" onClick={async () => {
+          await repo.copyEntries([entry], today, entry.meal);
+          replace('today', today);
+        }}>
+          Log this again today ({kcal(entry.nutrients.kcal)} kcal)
+        </button>
+      )}
       <button class="btn danger block" onClick={remove}>Delete entry</button>
     </main>
   );

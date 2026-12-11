@@ -28,12 +28,24 @@ import { Insights } from './screens/Insights';
 import { BackupScreen, FoodsScreen, More, ProfileScreen, SettingsScreen } from './screens/More';
 import { Setup } from './screens/Setup';
 
+/** Simple line icons (24×24, drawn with the text colour). */
+const ICONS = {
+  // Fork and knife
+  today: 'M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 1.5-3 4-3 7h3v11',
+  // Bathroom scale
+  weight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 10a3.5 3.5 0 0 1 7 0M12 10l1.5-2',
+  // Line chart
+  insights: 'M3 3v18h18M7 15l4-4 3 3 6-6',
+  // Menu
+  more: 'M4 6h16M4 12h16M4 18h16',
+};
+
 const TABS = [
-  { id: 'today', label: 'Today', icon: '🍽️' },
-  { id: 'weight', label: 'Weight', icon: '⚖️' },
-  { id: 'insights', label: 'Insights', icon: '📈' },
-  { id: 'more', label: 'More', icon: '☰' },
-];
+  { id: 'today', label: 'Today' },
+  { id: 'weight', label: 'Weight' },
+  { id: 'insights', label: 'Insights' },
+  { id: 'more', label: 'More' },
+] as const;
 
 const isDate = (s: string | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -61,7 +73,7 @@ export function App() {
       screen = a ? <RecipeEditor recipeId={a} /> : null;
       break;
     case 'entry':
-      screen = a ? <EditEntry id={Number(a)} settings={settings} /> : null;
+      screen = a ? <EditEntry id={Number(a)} settings={settings} today={today} /> : null;
       break;
     case 'food':
       screen = a ? <FoodEditor foodId={a} date={isDate(b) ? b : undefined} meal={c} barcode={route[4]} /> : null;
@@ -100,7 +112,9 @@ export function App() {
       <nav class="tabbar">
         {TABS.map((t) => (
           <a href={`#/${t.id}`} class={activeTab === t.id ? 'on' : ''} aria-current={activeTab === t.id ? 'page' : undefined}>
-            <span aria-hidden="true">{t.icon}</span>
+            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={ICONS[t.id]} />
+            </svg>
             {t.label}
           </a>
         ))}

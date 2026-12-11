@@ -152,6 +152,8 @@ export interface Settings {
   settleDays: number;
   /** Protein target in g per kg of body weight (unset = no protein target). */
   proteinGPerKg?: number;
+  /** Optional goal weight in kg, for the progress and "when will I get there" estimate. */
+  goalWeightKg?: number;
   meals: MealDef[];
   lastBackupAt?: number;
   /** Days between backup reminders (0 = never remind). */

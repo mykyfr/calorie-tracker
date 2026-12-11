@@ -8,7 +8,8 @@ import { navigate } from '../router';
 import { db } from '../data/db';
 import type { LogEntry } from '../data/types';
 import { useLive } from '../hooks';
-import { Card, Header } from '../ui/components';
+import { Card, Explainer, Header } from '../ui/components';
+import { nutrientName } from './NutrientReport';
 import { fmtNutrient } from '../ui/format';
 
 const GROUPS: [NutrientGroup, string][] = [
@@ -33,12 +34,17 @@ export function Nutrition(props: { date: ISODate; settings: Settings }) {
   return (
     <main class="page">
       <Header title={`Nutrition ${formatUK(props.date)}`} back />
-      <p class="muted">
-        Totals only include items whose data lists that nutrient. "3/5" means 3 of the day's 5 items had a value,
-        so the real total may be higher. % is of your personal UK daily target (or limit, for salt, saturated fat,
-        caffeine and alcohol). One day doesn't say much: the weekly view is more useful.
-      </p>
       <button class="btn block" onClick={() => navigate('nutrients')}>See the last 7 days, and what to focus on →</button>
+      <Explainer title="How to read this">
+        <p>
+          % is of your personal UK daily target, or the limit for salt, saturated fat, caffeine and alcohol. Green
+          means met, amber nearly, red well short (or over a limit).
+        </p>
+        <p>
+          Totals only include items whose data lists that nutrient. "3/5" means 3 of the day's 5 items had a value, so
+          the real total may be higher. One day doesn't say much: the weekly view is more useful.
+        </p>
+      </Explainer>
       {GROUPS.map(([group, title]) => {
         const rows = NUTRIENTS.filter((n) => n.group === group)
           .map((n) => {
@@ -51,16 +57,18 @@ export function Nutrition(props: { date: ISODate; settings: Settings }) {
         return (
           <Card>
             <h2>{title}</h2>
-            <table class="nutri-table">
+            <table class="nutri-table cols">
               <tbody>
                 {rows.map(({ n, sum, count }) => {
                   const t = (targets as Record<string, { amount: number } | undefined>)[n.id];
                   const pct = t ? (toDisplay(n.id, sum) / t.amount) * 100 : undefined;
+                  const isLimit = (t as { kind?: string } | undefined)?.kind === 'max';
+                  const cls = pct === undefined ? '' : isLimit ? (pct > 100 ? 'bad' : '') : pct >= 100 ? 'good' : pct >= 66.7 ? 'warn' : 'bad';
                   return (
                     <tr>
-                      <td>{n.label}</td>
+                      <td>{nutrientName(n.id)}</td>
                       <td class="num">{count ? fmtNutrient(n.id, sum) : '–'}</td>
-                      <td class="num muted">{pct !== undefined && count ? `${Math.round(pct)}%` : ''}</td>
+                      <td class={`num pct ${cls}`}>{pct !== undefined && count ? `${Math.round(pct)}%` : ''}</td>
                       <td class="num muted">{count < total ? `${count}/${total}` : ''}</td>
                     </tr>
                   );

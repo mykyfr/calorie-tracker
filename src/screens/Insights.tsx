@@ -9,6 +9,7 @@ import { formatWeight, formatWeightChange } from '../core/units';
 import { db } from '../data/db';
 import { computeHistory } from '../data/estimate';
 import { NutrientSummaryCard } from './NutrientReport';
+import { GoalWeightCard } from './Weight';
 import type { Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { TimeChart } from '../ui/Chart';
@@ -87,6 +88,8 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
         </Card>
       )}
 
+      <GoalWeightCard today={today} settings={settings} compact />
+
       <Segmented options={RANGE_OPTIONS} value={range} onChange={setRange} />
 
       <Card>
@@ -126,22 +129,37 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
 
       <Card>
         <h2>Weekly summary</h2>
-        {weeks.map((w) => (
-          <div class="week">
-            <div class="week-head">
-              <strong>{formatShortUK(w.weekStart).slice(4)} – {formatShortUK(w.weekEnd).slice(4)}</strong>
-              <span class="muted">{w.weekEnd === today && w.daysElapsed < 7 ? 'this week so far' : ''}</span>
+        {weeks.map((w) => {
+          const diff = w.avgIntake !== undefined && w.avgTarget ? w.avgIntake - w.avgTarget : undefined;
+          return (
+            <div class="week">
+              <div class="week-head">
+                <strong>{formatShortUK(w.weekStart).slice(4)} – {formatShortUK(w.weekEnd).slice(4)}</strong>
+                <span class="muted">
+                  {w.weekEnd === today && w.daysElapsed < 7 ? 'so far · ' : ''}
+                  {w.completeDays}/{w.daysElapsed} days complete
+                </span>
+              </div>
+              <div class="week-main">
+                <span>
+                  <strong>{w.avgIntake !== undefined ? kcal(w.avgIntake) : '–'}</strong> kcal avg
+                  {w.avgTarget ? <span class="muted"> · target {kcal(w.avgTarget)}</span> : null}
+                </span>
+                {diff !== undefined && (
+                  <span class={`week-diff ${Math.abs(diff) <= 100 ? 'good' : 'warn'}`}>
+                    {diff >= 0 ? '+' : '−'}{kcal(Math.abs(diff))}
+                  </span>
+                )}
+              </div>
+              <div class="muted week-sub">
+                Trend {w.trendChangeKg !== undefined ? formatWeightChange(w.trendChangeKg, unit) : '–'}
+                {w.trendEnd !== undefined ? ` to ${formatWeight(w.trendEnd, unit)}` : ''}
+                {w.avgProtein !== undefined ? ` · ${Math.round(w.avgProtein)} g protein` : ''}
+                {` · ${w.weighIns} weigh‑in${w.weighIns === 1 ? '' : 's'}`}
+              </div>
             </div>
-            <div class="week-grid">
-              <div><strong>{w.avgIntake !== undefined ? kcal(w.avgIntake) : '–'}</strong><span class="muted">avg kcal{w.avgTarget ? ` (target ${kcal(w.avgTarget)})` : ''}</span></div>
-              <div><strong>{w.trendChangeKg !== undefined ? formatWeightChange(w.trendChangeKg, unit) : '–'}</strong><span class="muted">trend change</span></div>
-              <div><strong>{w.completeDays}/{w.daysElapsed}</strong><span class="muted">days complete</span></div>
-              <div><strong>{w.avgProtein !== undefined ? `${Math.round(w.avgProtein)} g` : '–'}</strong><span class="muted">avg protein</span></div>
-              <div><strong>{w.weighIns}</strong><span class="muted">weigh-ins</span></div>
-              <div><strong>{w.trendEnd !== undefined ? formatWeight(w.trendEnd, unit) : '–'}</strong><span class="muted">trend weight</span></div>
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {weeks.length === 0 && <p class="muted">Your first week will appear here.</p>}
       </Card>
 

@@ -1,9 +1,15 @@
 /** Display helpers shared by screens. */
 import { NUTRIENT_BY_ID, toDisplay, type NutrientId } from '../core/nutrients';
 
-/** Parses user-typed numbers; accepts a comma as decimal point. Returns NaN for blank/invalid. */
+/**
+ * Parses user-typed numbers. Returns NaN for blank/invalid.
+ * Commas: "1,000" or "12,500.5" are thousands separators (UK style); a single comma that
+ * isn't followed by exactly 3 digits is a decimal point ("1,5" = 1.5).
+ */
 export function parseNum(text: string): number {
-  const t = text.trim().replace(',', '.');
+  let t = text.trim().replace(/\s/g, '');
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+  else t = t.replace(',', '.');
   return t === '' ? NaN : Number(t);
 }
 
@@ -13,7 +19,8 @@ export function fmtNutrient(id: NutrientId, stored: number | undefined): string 
   const def = NUTRIENT_BY_ID[id];
   const v = toDisplay(id, stored);
   const decimals = def.displayUnit === 'kcal' ? 0 : v >= 100 ? 0 : v >= 10 ? 1 : v >= 1 ? 1 : 2;
-  return `${v.toFixed(decimals)}${def.displayUnit === 'kcal' ? ' kcal' : ' ' + def.displayUnit}`;
+  const text = v >= 1000 ? Math.round(v).toLocaleString('en-GB') : v.toFixed(decimals);
+  return `${text}${def.displayUnit === 'kcal' ? ' kcal' : ' ' + def.displayUnit}`;
 }
 
 /** Whole kcal with thousands separator: '2,875'. */

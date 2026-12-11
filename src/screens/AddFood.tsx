@@ -3,7 +3,8 @@
  * recipes, saved meals, quick-add, an AI estimate, or a copy of yesterday's meal.
  */
 import { useState } from 'preact/hooks';
-import { addDays, type ISODate } from '../core/dates';
+import { addDays, formatShortUK, type ISODate } from '../core/dates';
+import { describeAmount } from './Today';
 import { sumNutrients, type Nutrients } from '../core/nutrients';
 import { aiPrompt, parseAiReply, type AiItem } from '../data/aiImport';
 import { NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
@@ -161,20 +162,39 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
 /** Choose how much of a food to log. Grams by default, or one of its serving sizes. */
 export function LogAmount(props: { date: ISODate; meal: string; foodId: number; settings: Settings }) {
   const food = useLive(() => db.foods.get(props.foodId), [props.foodId], undefined);
-  if (!food) return <main class="page"><Header title="Food" back /></main>;
-  return <AmountForm key={food.id} food={food} {...props} />;
+  // The last time you logged this food, so the amount starts there instead of at 100 g.
+  const last = useLive(
+    async () => (await db.entries.where('refId').equals(props.foodId).filter((e) => e.kind === 'food').sortBy('createdAt')).pop() ?? null,
+    [props.foodId],
+    undefined,
+  );
+  if (!food || last === undefined) return <main class="page"><Header title="Food" back /></main>;
+  return <AmountForm key={food.id} food={food} last={last ?? undefined} {...props} />;
 }
 
-function AmountForm(props: { date: ISODate; meal: string; food: Food; settings: Settings }) {
-  const { food, date } = props;
+/** Starting amount: what you had last time, else the first serving size, else 100 g. */
+export function startingAmount(food: Food, last?: LogEntry): { mode: 'g' | number; amount: string } {
+  if (last?.unit === 'serving') {
+    const i = food.servings.findIndex((s) => s.label === last.servingLabel);
+    if (i >= 0) return { mode: i, amount: String(+last.amount.toFixed(2)) };
+  }
+  if (last?.grams && last.grams > 0) return { mode: 'g', amount: String(Math.round(last.grams * 10) / 10) };
+  if (food.servings.length) return { mode: 0, amount: '1' };
+  return { mode: 'g', amount: '100' };
+}
+
+function AmountForm(props: { date: ISODate; meal: string; food: Food; last?: LogEntry; settings: Settings }) {
+  const { food, date, last } = props;
+  const start = startingAmount(food, last);
   const [meal, setMeal] = useState(props.meal);
   // 'g' or the index of a serving size
-  const [mode, setMode] = useState<'g' | number>('g');
-  const [amount, setAmount] = useState(mode === 'g' ? '100' : '1');
+  const [mode, setMode] = useState<'g' | number>(start.mode);
+  const [amount, setAmount] = useState(start.amount);
   const value = parseNum(amount);
   const serving = mode === 'g' ? undefined : food.servings[mode];
   const totalGrams = serving ? serving.grams * value : value;
   const f = totalGrams / 100;
+  const mealName = props.settings.meals.find((m) => m.id === meal)?.name ?? meal;
 
   function pick(m: 'g' | number) {
     setMode(m);
@@ -201,12 +221,17 @@ function AmountForm(props: { date: ISODate; meal: string; food: Food; settings: 
           <button class={`chip${mode === 'g' ? ' on' : ''}`} onClick={() => pick('g')}>grams</button>
           {food.servings.map((s, i) => (
             <button class={`chip${mode === i ? ' on' : ''}`} onClick={() => pick(i)}>
-              {s.label} ({s.grams} g)
+              {s.label}{/\d\s*(g|ml)\b/i.test(s.label) ? '' : ` (${s.grams} g)`}
             </button>
           ))}
         </div>
         <NumField label={serving ? `Number of ${serving.label}` : 'Amount'} value={amount} onInput={setAmount}
           suffix={serving ? '×' : 'g'} autoFocus />
+        {last && (
+          <p class="muted hint">
+            Last time: {describeAmount(last)}, {formatShortUK(last.date)}
+          </p>
+        )}
         <div class="nutri-preview">
           <div><strong>{Number.isFinite(f) ? kcal((food.per100g.kcal ?? 0) * f) : '–'}</strong><span class="muted"> kcal</span></div>
           <div>P {fmt(food.per100g.protein, f)}</div>
@@ -219,10 +244,10 @@ function AmountForm(props: { date: ISODate; meal: string; food: Food; settings: 
             {props.settings.meals.map((m) => <option value={m.id}>{m.name}</option>)}
           </select>
         </label>
-        <button class="btn primary block" disabled={!(value > 0)} onClick={save}>Add to diary</button>
+        <button class="btn primary block" disabled={!(value > 0)} onClick={save}>Add to {mealName.toLowerCase()}</button>
       </Card>
       <button class="btn ghost block" onClick={() => repo.toggleFavourite(food.id!)}>
-        {food.favourite ? '★ Favourite' : '☆ Add to favourites'}
+        {food.favourite ? '★ Favourite (tap to remove)' : '☆ Add to favourites'}
       </button>
     </main>
   );
@@ -273,7 +298,7 @@ export function LogRecipe(props: { date: ISODate; meal: string; recipeId: number
         <button class="btn primary block" disabled={!(value > 0)} onClick={async () => {
           await repo.logRecipe(recipe, props.date, meal, mode === 'portions' ? { portions: value } : { grams: value });
           replace('today', props.date);
-        }}>Add to diary</button>
+        }}>Add to {(props.settings.meals.find((m) => m.id === meal)?.name ?? meal).toLowerCase()}</button>
       </Card>
     </main>
   );

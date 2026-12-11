@@ -146,3 +146,71 @@ describe('nutrients', () => {
     expect(toDisplay('calcium', total.calcium!)).toBeCloseTo(240, 6); // mg
   });
 });
+
+import { weekPace } from '../src/core/summary';
+describe('weekPace', () => {
+  const day = (date: string, kcal: number, complete = true) => ({ date, kcal, complete, tags: [] });
+  it('spreads a short day over the rest of the week', () => {
+    // Thu 17/12/2026; Mon–Wed counted, one day 900 short.
+    const p = weekPace({ today: '2026-12-17', from: '2026-12-14', target: 2700,
+      days: [day('2026-12-14', 2700), day('2026-12-15', 1800), day('2026-12-16', 2700)] })!;
+    expect(p.daysLeft).toBe(4);
+    expect(p.daysCounted).toBe(3);
+    expect(p.suggested).toBeCloseTo(2925);
+    expect(p.onTrack).toBe(false);
+  });
+  it('ignores incomplete days and caps the change', () => {
+    const p = weekPace({ today: '2026-12-20', from: '2026-12-14', target: 2500,
+      days: [day('2026-12-14', 1000), day('2026-12-15', 0, false), day('2026-12-16', 500, false)] })!;
+    expect(p.daysCounted).toBe(1);
+    expect(p.daysLeft).toBe(1);
+    expect(p.suggested).toBe(3000);
+    expect(p.capped).toBe(true);
+  });
+  it('says nothing on Monday or with no complete days', () => {
+    expect(weekPace({ today: '2026-12-14', from: '2026-12-14', target: 2500, days: [] })).toBeUndefined();
+    expect(weekPace({ today: '2026-12-16', from: '2026-12-14', target: 2500, days: [day('2026-12-14', 2000, false)] })).toBeUndefined();
+  });
+  it('is on track within 50 kcal a day', () => {
+    const p = weekPace({ today: '2026-12-16', from: '2026-12-14', target: 2500, days: [day('2026-12-14', 2400), day('2026-12-15', 2550)] })!;
+    expect(p.onTrack).toBe(true);
+  });
+});
+
+import { goalEta } from '../src/core/goals';
+describe('goalEta', () => {
+  it('uses the recent rate when heading the right way', () => {
+    const e = goalEta({ currentKg: 64.2, goalKg: 72, recentRateKg: 0.26, plannedRateKg: 0.25 });
+    expect(e.toGoKg).toBeCloseTo(7.8);
+    expect(e.basis).toBe('recent');
+    expect(e.weeks).toBeCloseTo(30);
+  });
+  it('falls back to the planned rate when the trend is flat or the wrong way', () => {
+    expect(goalEta({ currentKg: 64, goalKg: 72, recentRateKg: -0.1, plannedRateKg: 0.25 })).toMatchObject({ basis: 'planned', weeks: 32 });
+    expect(goalEta({ currentKg: 64, goalKg: 72, recentRateKg: 0.01, plannedRateKg: 0.25 }).basis).toBe('planned');
+  });
+  it('handles losing, reaching the goal and no plan', () => {
+    expect(goalEta({ currentKg: 80, goalKg: 75, recentRateKg: -0.5 })).toMatchObject({ basis: 'recent', weeks: 10, rateKgPerWeek: -0.5 });
+    expect(goalEta({ currentKg: 71.95, goalKg: 72 }).reached).toBe(true);
+    expect(goalEta({ currentKg: 64, goalKg: 72 }).weeks).toBeUndefined();
+  });
+});
+
+import { fmtNutrient, parseNum } from '../src/ui/format';
+describe('parseNum and fmtNutrient', () => {
+  it('reads UK thousands separators and decimal commas', () => {
+    expect(parseNum('1,000')).toBe(1000);
+    expect(parseNum('2,659')).toBe(2659);
+    expect(parseNum('12,500.5')).toBe(12500.5);
+    expect(parseNum('1,5')).toBe(1.5);
+    expect(parseNum('63.4')).toBe(63.4);
+    expect(parseNum(' 80 ')).toBe(80);
+    expect(parseNum('')).toBeNaN();
+    expect(parseNum('abc')).toBeNaN();
+  });
+  it('formats large values with separators', () => {
+    expect(fmtNutrient('kcal', 2537)).toBe('2,537 kcal');
+    expect(fmtNutrient('sodium', 1.027)).toBe('1,027 mg');
+    expect(fmtNutrient('iron', 0.0109)).toBe('10.9 mg');
+  });
+});

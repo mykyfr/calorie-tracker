@@ -1,7 +1,9 @@
 /**
  * The diary for one day: totals vs target, meals, complete toggle and day tags.
  */
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { addDays, formatShortUK, formatUK, type ISODate } from '../core/dates';
+import { weekPace } from '../core/summary';
 import { sumNutrients } from '../core/nutrients';
 import type { DayTag } from '../core/tdee';
 import { db } from '../data/db';
@@ -10,7 +12,7 @@ import { repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { navigate } from '../router';
-import { Card, Progress } from '../ui/components';
+import { Card, Explainer, Progress } from '../ui/components';
 import { backupDue } from '../data/backup';
 import { grams, kcal } from '../ui/format';
 
@@ -48,17 +50,46 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
   const target = snapshot?.target;
   const remaining = target ? target.kcal - eaten : undefined;
 
+  // This week so far vs the target (only when looking at today).
+  const paceFrom = snapshot?.targetBasisDate;
+  const weekDays = useLive(
+    async () => (date === today && paceFrom && paceFrom < today ? db.dayData(paceFrom, addDays(today, -1)) : []),
+    [date, today, paceFrom],
+    [],
+  );
+  const pace = date === today && target && paceFrom ? weekPace({ today, from: paceFrom, target: target.kcal, days: weekDays }) : undefined;
+
   const label = date === today ? 'Today' : date === addDays(today, -1) ? 'Yesterday' : formatShortUK(date);
+  const go = (d: ISODate) => { if (d <= today) navigate('today', d); };
+
+  // Swipe left/right anywhere on the page to change day.
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    const el = e.target as HTMLElement;
+    touch.current = t && e.touches.length === 1 && !el.closest('input, textarea, select, .chips') ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const start = touch.current;
+    const t = e.changedTouches[0];
+    touch.current = null;
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > 80 && Math.abs(dy) < 50) go(addDays(date, dx > 0 ? -1 : 1));
+  };
 
   return (
-    <main class="page">
+    <main class="page" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header class="datebar">
-        <button class="icon-btn" aria-label="Previous day" onClick={() => navigate('today', addDays(date, -1))}>‹</button>
-        <div class="datebar-mid">
-          <div class="datebar-title">{label}</div>
+        <button class="icon-btn" aria-label="Previous day" onClick={() => go(addDays(date, -1))}>‹</button>
+        <label class="datebar-mid">
+          <div class="datebar-title">{label} <span class="datebar-caret" aria-hidden="true">▾</span></div>
           <div class="muted">{formatUK(date)}</div>
-        </div>
-        <button class="icon-btn" aria-label="Next day" disabled={date >= today} onClick={() => navigate('today', addDays(date, 1))}>›</button>
+          <input type="date" class="datebar-picker" aria-label="Go to a date" value={date} max={today}
+            onChange={(e) => { const v = (e.target as HTMLInputElement).value; if (v) go(v); }} />
+        </label>
+        <button class="icon-btn" aria-label="Next day" disabled={date >= today} onClick={() => go(addDays(date, 1))}>›</button>
       </header>
       {date !== today && (
         <button class="btn small ghost center" onClick={() => navigate('today')}>Back to today</button>
@@ -105,6 +136,20 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
             <> · maintenance ≈ {kcal(snapshot.estimate.kcal)} ({snapshot.estimate.confidence} confidence)</>
           )}
         </div>
+        {pace && (
+          <p class={`pace ${pace.onTrack ? 'good' : ''}`}>
+            {pace.onTrack ? (
+              <>This week: on target, averaging {kcal(pace.avg)} kcal over {pace.daysCounted} complete day{pace.daysCounted > 1 ? 's' : ''}.</>
+            ) : (
+              <>
+                This week: averaging {kcal(pace.avg)} kcal over {pace.daysCounted} complete day{pace.daysCounted > 1 ? 's' : ''}.
+                {' '}To still average your target, aim for about <strong>{kcal(Math.round(pace.suggested / 10) * 10)}</strong> kcal
+                {pace.daysLeft > 1 ? ` a day for the rest of the week (${pace.daysLeft} days, today included)` : ' today'}
+                {pace.capped ? ' (capped at 20% above or below target, so the rest is just let go)' : ''}.
+              </>
+            )}
+          </p>
+        )}
         <div class="macros">
           <Macro label="Protein" value={totals.protein} target={target?.proteinG} />
           <Macro label="Carbs" value={totals.carbs} />
@@ -159,15 +204,19 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
         >
           {day?.complete ? '✓ Day complete (tap to undo)' : 'Mark day complete'}
         </button>
-        <p class="muted">
-          Only mark a day complete once everything you ate is logged. Only complete days count towards your maintenance
-          estimate, so half-logged days don't skew it.
-        </p>
-        <p class="muted">
-          On a big day you couldn't log properly (a party, Christmas dinner), a rough quick-add guess and marking it
-          complete is better than leaving it out. Leaving out only the big days would make your maintenance look
-          lower than it is.
-        </p>
+        <p class="muted">Mark it once everything you ate is logged, even on a short or unusual day.</p>
+        <Explainer title="Why this matters">
+          <p class="muted">
+            Only mark a day complete once everything you ate is logged. Only complete days count towards your maintenance
+            estimate, so half-logged days don't skew it. A day you ate less (up early, missed a meal) is fine: log what
+            you actually ate and mark it complete.
+          </p>
+          <p class="muted">
+            On a big day you couldn't log properly (a party, Christmas dinner), a rough quick-add guess and marking it
+            complete is better than leaving it out. Leaving out only the big days would make your maintenance look
+            lower than it is.
+          </p>
+        </Explainer>
         <h3>Anything unusual today?</h3>
         <div class="chips">
           {(Object.keys(TAG_LABELS) as DayTag[]).map((tag) => (
@@ -177,8 +226,23 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
           ))}
         </div>
         <p class="muted">These can cause water-weight spikes, so the next morning's weigh-in counts for less.</p>
+        <DayNote date={date} note={day?.note ?? ''} />
       </Card>
     </main>
+  );
+}
+
+/** A free-text note for the day, saved when you leave the box. */
+function DayNote(props: { date: ISODate; note: string }) {
+  const [text, setText] = useState(props.note);
+  useEffect(() => setText(props.note), [props.date, props.note]);
+  return (
+    <label class="field">
+      <span class="field-label">Note (optional)</span>
+      <textarea class="ai-text" rows={2} value={text} placeholder="e.g. up at 6 for work, skipped lunch"
+        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onBlur={() => { if (text.trim() !== props.note) repo.setDayNote(props.date, text); }} />
+    </label>
   );
 }
 

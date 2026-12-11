@@ -15,6 +15,7 @@ export interface ProfileFormResult {
   profile: Profile;
   goal: { type: GoalType; weeklyRateKg: number };
   proteinGPerKg?: number;
+  goalWeightKg?: number;
   weightUnit: WeightUnit;
 }
 
@@ -45,6 +46,7 @@ export function ProfileForm(props: {
   const [goalType, setGoalType] = useState<GoalType>(props.goal?.type ?? 'gain');
   const [rate, setRate] = useState(String(props.goal?.weeklyRateKg || 0.25));
   const [protein, setProtein] = useState(String(props.settings.proteinGPerKg ?? 1.8));
+  const [goalKg, setGoalKg] = useState(props.settings.goalWeightKg ?? NaN);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -72,6 +74,7 @@ export function ProfileForm(props: {
         profile: { sex, birthDate, heightCm, activityFactor: activity, startWeightKg: weightKg },
         goal: { type: goalType, weeklyRateKg: rateKg },
         proteinGPerKg: proteinPerKg && proteinPerKg > 0 ? proteinPerKg : undefined,
+        goalWeightKg: goalKg > 30 && goalKg < 300 ? Math.round(goalKg * 10) / 10 : undefined,
         weightUnit,
       });
     } catch (err) {
@@ -149,6 +152,8 @@ export function ProfileForm(props: {
             )}
           </>
         )}
+        <WeightField label="Goal weight (optional)" unit={weightUnit} initialKg={props.settings.goalWeightKg} onChange={setGoalKg} />
+        <p class="muted">Shows your progress and roughly when you'll get there. Leave blank if you don't have one.</p>
         <NumField label="Protein target (optional)" value={protein} onInput={setProtein} suffix="g per kg" placeholder="e.g. 1.8" />
         <p class="muted">1.6–2.2 g/kg is the usual range for building muscle. Leave blank for no protein target.</p>
       </Card>
