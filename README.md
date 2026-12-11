@@ -27,12 +27,34 @@ npm run build      # production build into dist/
 
 Your data never leaves the phone: GitHub only hosts the app's code.
 
+### Alternative: Netlify
+
+Sign in at netlify.com → **Add new site → Import an existing project** → choose this repo.
+Build command `npm run build`, publish directory `dist`. Netlify serves the app at the site
+root, so leave `GITHUB_PAGES` unset. You get a `https://<name>.netlify.app` link; install it
+the same way. (Use one host or the other: each address has its own separate copy of your data.)
+
+## Your data
+
+Everything is stored in the browser's IndexedDB on the phone. **More → Backup and data** has:
+
+- **Full backup** (JSON): everything, for restoring. On Android, "Back up to Drive, email…"
+  opens the share sheet so you can save it straight to Google Drive. Restoring replaces all
+  current data.
+- **Spreadsheets (CSV)**: daily summary, the full food log, and weigh-ins, for Excel or
+  Google Sheets. Dates are DD/MM/YYYY.
+- **Import weigh-ins (CSV)**: date and weight columns; DD/MM/YYYY or YYYY-MM-DD; kg, or lb
+  if the header says so.
+
+A banner on Today reminds you to back up (every 2 weeks by default; change it or turn it off
+in **Settings**).
+
 ## Where things are
 
 | Folder | What's in it |
 |---|---|
 | `src/core/` | Pure logic with no UI: dates, units, nutrients, the formula, trend weight, **the maintenance algorithm (`tdee.ts`)**, goals, and the data simulator |
-| `src/data/` | The on-device database (IndexedDB via Dexie), data actions (`repo.ts`), estimate service, backup |
+| `src/data/` | The on-device database (IndexedDB via Dexie), data actions (`repo.ts`), estimate service, backup, CSV import/export |
 | `src/screens/` | One file per screen (Today, Add food, Weight, Insights, More…) |
 | `src/ui/` | Shared UI pieces and formatting helpers |
 | `tests/` | Unit tests and simulated-person scenarios |

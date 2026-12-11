@@ -3,7 +3,9 @@ import { useState } from 'preact/hooks';
 import { formatUK, type ISODate } from '../core/dates';
 import { computeTrend, trendOn } from '../core/trend';
 import { db } from '../data/db';
-import { downloadFile, exportBackup, restoreBackup, validateBackup } from '../data/backup';
+import { backupFileName, downloadFile, exportBackup, restoreBackup, shareFile, validateBackup } from '../data/backup';
+import { buildDailyCsv, buildEntriesCsv, buildWeighInsCsv } from '../data/exports';
+import { parseWeighInsCsv } from '../data/csv';
 import { repo } from '../data/repo';
 import type { Food, GoalPeriod, Settings } from '../data/types';
 import { useLive } from '../hooks';
@@ -24,7 +26,7 @@ export function More(props: { settings: Settings }) {
         <button onClick={() => navigate('more', 'meals')}>Saved meals</button>
         <button onClick={() => navigate('more', 'settings')}>Settings</button>
         <button onClick={() => navigate('more', 'backup')}>
-          Backup and restore
+          Backup and data
           <span class="muted"> · {last ? `last ${formatUK(new Date(last).toISOString().slice(0, 10))}` : 'never backed up'}</span>
         </button>
       </div>
@@ -119,52 +121,125 @@ export function SettingsScreen(props: { settings: Settings }) {
         </p>
         <NumField label="Settle days after a goal change" value={settle} onInput={setSettle} suffix="days" />
       </Card>
+      <Card>
+        <div class="field">
+          <span class="field-label">Backup reminder</span>
+          <Segmented
+            options={[{ value: '7', label: 'Weekly' }, { value: '14', label: '2 weeks' }, { value: '30', label: 'Monthly' }, { value: '0', label: 'Off' }]}
+            value={String(s.backupReminderDays) as '7' | '14' | '30' | '0'}
+            onChange={(v) => db.saveSettings({ backupReminderDays: Number(v) })}
+          />
+        </div>
+      </Card>
       {!valid && <p class="warning warning">Some values are out of range.</p>}
       <button class="btn primary block" disabled={!valid} onClick={save}>{saved ? 'Saved ✓' : 'Save'}</button>
     </main>
   );
 }
 
-export function BackupScreen(props: { settings: Settings }) {
+export function BackupScreen(props: { today: ISODate; settings: Settings }) {
   const [msg, setMsg] = useState('');
-  async function doExport() {
-    const backup = await exportBackup(db);
-    const date = new Date().toISOString().slice(0, 10);
-    downloadFile(`calorie-tracker-backup-${date}.json`, JSON.stringify(backup));
-    await db.saveSettings({ lastBackupAt: Date.now() });
+  const [busy, setBusy] = useState(false);
+  const canShare = typeof navigator !== 'undefined' && !!navigator.canShare?.({ files: [new File(['x'], 'x.json', { type: 'application/json' })] });
+
+  async function backupText() {
+    return JSON.stringify(await exportBackup(db));
+  }
+  async function doShare() {
+    setBusy(true);
+    const ok = await shareFile(backupFileName(), await backupText());
+    if (ok) {
+      await db.saveSettings({ lastBackupAt: Date.now(), backupSnoozedUntil: undefined });
+      setMsg('Backup shared.');
+    }
+    setBusy(false);
+  }
+  async function doDownload() {
+    downloadFile(backupFileName(), await backupText());
+    await db.saveSettings({ lastBackupAt: Date.now(), backupSnoozedUntil: undefined });
     setMsg('Backup saved to your Downloads folder.');
   }
   async function doImport(file: File) {
     try {
       const backup = validateBackup(JSON.parse(await file.text()));
-      if (!confirm(`Replace ALL current data with the backup from ${backup.exportedAt.slice(0, 10)}? This can't be undone.`)) return;
+      if (!confirm(`Replace ALL current data with the backup from ${formatUK(backup.exportedAt.slice(0, 10))}? This can't be undone.`)) return;
       await restoreBackup(db, backup);
       setMsg('Backup restored.');
     } catch (err) {
       setMsg(`Couldn't restore: ${(err as Error).message}`);
     }
   }
+  async function csv(kind: 'daily' | 'entries' | 'weight') {
+    setBusy(true);
+    const date = props.today;
+    const text =
+      kind === 'daily' ? await buildDailyCsv(db, props.today) : kind === 'entries' ? await buildEntriesCsv(db) : await buildWeighInsCsv(db);
+    const name = `calorie-tracker-${kind === 'daily' ? 'daily-summary' : kind === 'entries' ? 'food-log' : 'weigh-ins'}-${date}.csv`;
+    if (!(await shareFile(name, text, 'text/csv'))) downloadFile(name, text, 'text/csv');
+    setBusy(false);
+  }
+  async function importWeights(file: File) {
+    const { weighIns, skipped } = parseWeighInsCsv(await file.text());
+    if (weighIns.length === 0) {
+      setMsg(`No weigh-ins found. ${skipped.length ? `First problem: line ${skipped[0]!.line}, ${skipped[0]!.reason}.` : ''}`);
+      return;
+    }
+    const existing = await db.weighIns.where('date').anyOf(weighIns.map((w) => w.date)).count();
+    const note = existing ? ` ${existing} of these dates already have a weigh-in, which will be replaced.` : '';
+    if (!confirm(`Import ${weighIns.length} weigh-ins (${formatUK(weighIns[0]!.date)} to ${formatUK(weighIns[weighIns.length - 1]!.date)})?${note}`)) return;
+    await db.weighIns.bulkPut(weighIns);
+    setMsg(`Imported ${weighIns.length} weigh-ins.${skipped.length ? ` Skipped ${skipped.length} line(s) (e.g. line ${skipped[0]!.line}: ${skipped[0]!.reason}).` : ''}`);
+  }
+
   return (
     <main class="page">
-      <Header title="Backup and restore" back />
+      <Header title="Backup and data" back />
       <Card>
+        <h2>Full backup</h2>
         <p>
-          Your data lives only on this phone. If you clear Chrome's site data or lose the phone, it's gone. Save a backup
-          now and then, and keep a copy somewhere safe (Google Drive, email it to yourself).
+          Your data lives only on this phone. If you clear Chrome's data for this site, uninstall the app or lose the
+          phone, it's gone. Back up now and then, and keep the file somewhere safe, e.g. Google Drive.
         </p>
-        <button class="btn primary block" onClick={doExport}>Save backup file</button>
+        {canShare && <button class="btn primary block" disabled={busy} onClick={doShare}>Back up to Drive, email…</button>}
+        <button class={`btn block ${canShare ? '' : 'primary'}`} onClick={doDownload}>Save backup to Downloads</button>
         <label class="btn block file-btn">
-          Restore from backup…
+          Restore from a backup…
           <input type="file" accept="application/json,.json" onChange={(e) => {
             const f = (e.target as HTMLInputElement).files?.[0];
+            (e.target as HTMLInputElement).value = '';
             if (f) doImport(f);
           }} />
         </label>
-        {msg && <p class="muted">{msg}</p>}
-        {props.settings.lastBackupAt && (
-          <p class="muted">Last backup: {formatUK(new Date(props.settings.lastBackupAt).toISOString().slice(0, 10))}</p>
-        )}
+        <p class="muted">
+          {props.settings.lastBackupAt ? `Last backup: ${formatUK(new Date(props.settings.lastBackupAt).toISOString().slice(0, 10))}.` : 'Never backed up.'}
+          {' '}A backup contains everything: foods, recipes, meals, diary, weights, goals and settings.
+        </p>
       </Card>
+      <Card>
+        <h2>Spreadsheets (CSV)</h2>
+        <p class="muted">For Excel or Google Sheets. These are for looking at your data, not for restoring it.</p>
+        <button class="btn block" disabled={busy} onClick={() => csv('daily')}>Daily summary</button>
+        <p class="muted">One row per day: calories, macros, complete, tags, weight, trend, maintenance estimate, target.</p>
+        <button class="btn block" disabled={busy} onClick={() => csv('entries')}>Food log</button>
+        <p class="muted">Every item you've logged.</p>
+        <button class="btn block" disabled={busy} onClick={() => csv('weight')}>Weigh-ins</button>
+      </Card>
+      <Card>
+        <h2>Import weigh-ins (CSV)</h2>
+        <p class="muted">
+          Two columns: date (DD/MM/YYYY or YYYY-MM-DD) and weight in kg. A header row is optional. If the header says
+          "lb", weights are treated as pounds.
+        </p>
+        <label class="btn block file-btn">
+          Choose CSV file…
+          <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => {
+            const f = (e.target as HTMLInputElement).files?.[0];
+            (e.target as HTMLInputElement).value = '';
+            if (f) importWeights(f);
+          }} />
+        </label>
+      </Card>
+      {msg && <p class="banner">{msg}</p>}
     </main>
   );
 }

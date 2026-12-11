@@ -151,7 +151,10 @@ export interface Settings {
   proteinGPerKg?: number;
   meals: MealDef[];
   lastBackupAt?: number;
+  /** Days between backup reminders (0 = never remind). */
   backupReminderDays: number;
+  /** "Remind me later": no reminder before this time. */
+  backupSnoozedUntil?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

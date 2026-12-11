@@ -43,6 +43,45 @@ export async function restoreBackup(db: TrackerDB, backup: Backup): Promise<void
   });
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether to show the backup reminder: it's been `backupReminderDays` since the last
+ * backup (or since you started, if you've never backed up) and it isn't snoozed.
+ */
+export function backupDue(
+  s: { lastBackupAt?: number; backupReminderDays: number; backupSnoozedUntil?: number },
+  now: number,
+  /** When tracking started (ms). */
+  startedAt: number | undefined,
+): { due: boolean; daysSince?: number } {
+  if (!s.backupReminderDays || startedAt === undefined) return { due: false };
+  if (s.backupSnoozedUntil && now < s.backupSnoozedUntil) return { due: false };
+  const since = s.lastBackupAt ?? startedAt;
+  const days = Math.floor((now - since) / DAY_MS);
+  return { due: days >= s.backupReminderDays, daysSince: s.lastBackupAt ? days : undefined };
+}
+
+/** Builds the backup file name for today, e.g. calorie-tracker-backup-2026-12-12.json */
+export function backupFileName(now = new Date()): string {
+  return `calorie-tracker-backup-${now.toISOString().slice(0, 10)}.json`;
+}
+
+/**
+ * Offers the file to Android's share sheet (Google Drive, Gmail, WhatsApp...), if the
+ * browser supports sharing files. Returns false if sharing isn't available or was cancelled.
+ */
+export async function shareFile(filename: string, text: string, mime = 'application/json'): Promise<boolean> {
+  const file = new File([text], filename, { type: mime });
+  if (!navigator.canShare?.({ files: [file] })) return false;
+  try {
+    await navigator.share({ files: [file], title: filename });
+    return true;
+  } catch {
+    return false; // cancelled
+  }
+}
+
 /** Triggers a download of `text` as a file (browser only). */
 export function downloadFile(filename: string, text: string, mime = 'application/json'): void {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));

@@ -80,7 +80,7 @@ export function App() {
         : a === 'recipes' ? <RecipesScreen />
         : a === 'meals' ? <SavedMealsScreen />
         : a === 'settings' ? <SettingsScreen settings={settings} />
-        : a === 'backup' ? <BackupScreen settings={settings} />
+        : a === 'backup' ? <BackupScreen today={today} settings={settings} />
         : <More settings={settings} />;
       break;
   }

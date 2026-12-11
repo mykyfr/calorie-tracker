@@ -11,6 +11,7 @@ import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { navigate } from '../router';
 import { Card, Progress } from '../ui/components';
+import { backupDue } from '../data/backup';
 import { grams, kcal } from '../ui/format';
 
 export const TAG_LABELS: Record<DayTag, string> = {
@@ -39,6 +40,9 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
     false,
   );
 
+  const startedAt = useLive(async () => (await db.goals.orderBy('startDate').first())?.startDate, [], undefined);
+  const backup = backupDue(settings, Date.now(), startedAt ? new Date(startedAt + 'T12:00:00').getTime() : undefined);
+
   const totals = sumNutrients(entries.map((e) => e.nutrients));
   const eaten = totals.kcal ?? 0;
   const target = snapshot?.target;
@@ -58,6 +62,19 @@ export function Today(props: { date: ISODate; today: ISODate; settings: Settings
       </header>
       {date !== today && (
         <button class="btn small ghost center" onClick={() => navigate('today')}>Back to today</button>
+      )}
+
+      {date === today && backup.due && (
+        <div class="banner">
+          <span>
+            {backup.daysSince !== undefined ? `It's been ${backup.daysSince} days since your last backup.` : "You haven't backed up yet."}{' '}
+            Your data is only on this phone.
+          </span>
+          <button class="btn small" onClick={() => navigate('more', 'backup')}>Back up now</button>
+          <button class="btn small ghost" onClick={() => db.saveSettings({ backupSnoozedUntil: Date.now() + 3 * 86_400_000 })}>
+            Remind me in 3 days
+          </button>
+        </div>
       )}
 
       {yesterdayOpen && (
