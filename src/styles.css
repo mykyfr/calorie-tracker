@@ -1,0 +1,15 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --card: #1e293b;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+body { margin: 0; padding: 16px; }
+.card { background: var(--card); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.big { font-size: 2rem; font-weight: 700; }
+.muted { color: var(--muted); font-size: 0.9rem; }
