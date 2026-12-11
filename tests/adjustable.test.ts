@@ -114,3 +114,18 @@ describe('kcalPer', () => {
     expect(kcalPer({ per100g: { kcal: 380 }, servings: [] })).toBe('380 /100 g');
   });
 });
+
+describe('setEntryGrams', () => {
+  it('turns a serving entry into grams and rescales', async () => {
+    const { db, repo } = fresh();
+    const foodId = await repo.saveFood({ source: 'custom', favourite: false, name: 'Whey', per100g: { kcal: 400, calcium: 0.5 }, servings: [{ label: '1 scoop', grams: 30 }] });
+    const food = (await db.foods.get(foodId))!;
+    const id = await repo.logFood(food, '2026-12-18', 'snacks', { serving: food.servings[0]!, count: 1 });
+    await repo.setEntryGrams(id, 35);
+    const e = (await db.entries.get(id))!;
+    expect(e).toMatchObject({ unit: 'g', amount: 35, grams: 35 });
+    expect(e.servingLabel).toBeUndefined();
+    expect(e.nutrients.kcal).toBeCloseTo(140);
+    expect(e.nutrients.calcium).toBeCloseTo(0.175);
+  });
+});

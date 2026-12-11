@@ -147,6 +147,22 @@ export class CoreRepo {
     });
   }
 
+  /**
+   * Sets a food entry's amount in grams, whatever it was logged in (e.g. "1 × scoop" -> 35 g).
+   * Every nutrient rescales.
+   */
+  async setEntryGrams(id: number, grams: number): Promise<void> {
+    const e = await this.db.entries.get(id);
+    if (!e || !(grams > 0) || !e.grams) return;
+    await this.db.entries.update(id, {
+      amount: grams,
+      unit: 'g',
+      grams,
+      servingLabel: undefined,
+      nutrients: scaleBy(e.nutrients, grams / e.grams),
+    });
+  }
+
   async updateEntry(id: number, patch: Partial<Pick<LogEntry, 'meal' | 'name' | 'nutrients' | 'date'>>): Promise<void> {
     if (patch.nutrients) patch = { ...patch, nutrients: cleanNutrients(patch.nutrients) };
     await this.db.entries.update(id, patch);

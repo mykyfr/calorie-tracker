@@ -243,10 +243,9 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
   const setAmount = (i: number, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: v } : r)));
 
   const addFood = (f: Food) => {
-    const s0 = f.servings[0];
-    const item: SavedMealItem = s0
-      ? { kind: 'food', foodId: f.id!, grams: s0.grams, servingLabel: s0.label, servingCount: 1, name: f.name, nutrients: scaleNutrients(f.per100g, s0.grams) }
-      : { kind: 'food', foodId: f.id!, grams: 100, name: f.name, nutrients: scaleNutrients(f.per100g, 100) };
+    // Goes in by grams (one serving's weight, if it has one); tap the unit to switch to servings.
+    const g = f.servings[0]?.grams ?? 100;
+    const item: SavedMealItem = { kind: 'food', foodId: f.id!, grams: g, name: f.name, nutrients: scaleNutrients(f.per100g, g) };
     setRows((old) => [...old, rowFor(item)]);
     setPicking(false);
     setCreating(undefined);
@@ -278,6 +277,29 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
     }
     await repo.saveMeal(asCopy || !meal ? { name: n, items } : { ...meal, name: n, items });
     goBack('more', 'meals');
+  }
+
+  /** Switches a food between grams and its first serving size, keeping the same amount. */
+  function toggleUnit(i: number) {
+    const r = rows[i]!;
+    const it = r.item;
+    if (it.kind !== 'food') return;
+    const a = parseNum(r.amount);
+    const food = byId.get(it.foodId);
+    if (it.servingLabel) {
+      const perServing = food?.servings.find((s) => s.label === it.servingLabel)?.grams ?? it.grams / (it.servingCount || 1);
+      // If the shown count is just the rounded stored one, use the exact stored amount.
+      const exact = it.servingCount !== undefined && String(+it.servingCount.toFixed(2)) === r.amount.trim();
+      const grams = exact ? it.grams : a > 0 ? perServing * a : it.grams;
+      const item: SavedMealItem = { ...it, grams, servingLabel: undefined, servingCount: undefined };
+      setRows(rows.map((x, j) => (j === i ? { item, amount: String(Math.round(grams * 10) / 10) } : x)));
+    } else {
+      const s0 = food?.servings[0];
+      if (!s0) return;
+      const count = (a > 0 ? a : it.grams) / s0.grams;
+      const item: SavedMealItem = { ...it, grams: s0.grams * count, servingLabel: s0.label, servingCount: count };
+      setRows(rows.map((x, j) => (j === i ? { item, amount: String(+count.toFixed(2)) } : x)));
+    }
   }
 
   async function makeAdjustable(i: number) {
@@ -314,7 +336,13 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
                 </span>
                 <input type="text" inputMode="decimal" value={r.amount} aria-label={`Amount of ${label}`}
                   onInput={(e) => setAmount(i, (e.target as HTMLInputElement).value)} />
-                <span class="field-suffix">{unit}</span>
+                {it.kind === 'food' && (it.servingLabel || byId.get(it.foodId)?.servings.length) ? (
+                  <button class="unit-btn" aria-label={`Switch ${label} between grams and servings`} onClick={() => toggleUnit(i)}>
+                    {unit} ⇄
+                  </button>
+                ) : (
+                  <span class="field-suffix">{unit}</span>
+                )}
                 <button class="icon-btn" aria-label={`Remove ${label}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
               </div>
               {it.kind === 'quick' && (

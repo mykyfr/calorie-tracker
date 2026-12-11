@@ -19,6 +19,8 @@ export function useRoute(): string[] {
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', onChange);
+    // Catch a change made between the first render and this listener being added.
+    if (currentRoute().join('/') !== route.join('/')) setRoute(currentRoute());
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
   return route;

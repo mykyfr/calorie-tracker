@@ -25,6 +25,9 @@ export function EditEntry(props: { id: number; settings: Settings; today: ISODat
 
 function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Settings; today: ISODate }) {
   const [amount, setAmount] = useState(String(+entry.amount.toFixed(2)));
+  // For entries logged by serving: the same amount in grams, editable too.
+  const [gramsText, setGramsText] = useState(entry.grams !== undefined ? String(Math.round(entry.grams * 10) / 10) : '');
+  const perUnitG = entry.grams !== undefined && entry.amount > 0 ? entry.grams / entry.amount : undefined;
   const [meal, setMeal] = useState(entry.meal);
   const [name, setName] = useState(entry.name);
   const n = entry.nutrients;
@@ -52,7 +55,10 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
       });
     } else {
       const a = parseNum(amount);
-      if (a > 0 && a !== entry.amount) await repo.updateEntryAmount(entry.id!, a);
+      const g = parseNum(gramsText);
+      if (entry.unit !== 'g' && perUnitG && g > 0 && Math.abs(g - perUnitG * (a > 0 ? a : entry.amount)) > 0.05) {
+        await repo.setEntryGrams(entry.id!, g); // typed in grams: switch it to grams
+      } else if (a > 0 && a !== entry.amount) await repo.updateEntryAmount(entry.id!, a);
       if (meal !== entry.meal) await repo.updateEntry(entry.id!, { meal });
     }
     goBack('today', entry.date);
@@ -85,9 +91,17 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
             <NumField
               label={entry.unit === 'g' ? 'Amount' : `Number of ${entry.servingLabel ?? 'portions'}`}
               value={amount}
-              onInput={setAmount}
+              onInput={(v) => {
+                setAmount(v);
+                const x = parseNum(v);
+                if (perUnitG && x > 0) setGramsText(String(Math.round(perUnitG * x * 10) / 10));
+              }}
               suffix={entry.unit === 'g' ? 'g' : '×'}
             />
+            {entry.unit !== 'g' && perUnitG && entry.kind === 'food' && (
+              <NumField label="or in grams" value={gramsText} suffix="g"
+                onInput={(v) => { setGramsText(v); const x = parseNum(v); if (x > 0) setAmount(String(+(x / perUnitG).toFixed(2))); }} />
+            )}
             <p class="muted">
               Protein {fmtNutrient('protein', n.protein)} · Carbs {fmtNutrient('carbs', n.carbs)} · Fat {fmtNutrient('fat', n.fat)}
             </p>
