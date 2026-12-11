@@ -17,6 +17,8 @@ export function FoodPicker(props: {
   onPick: (food: Food) => void;
   /** Shown when a scanned barcode isn't in Open Food Facts (e.g. go to "create food"). */
   onCreate?: (barcode?: string) => void;
+  /** Shows a "+ Create a new food" button; gets whatever was typed in the search box. */
+  onCreateNew?: (name: string) => void;
   autoFocus?: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -104,6 +106,11 @@ export function FoodPicker(props: {
           onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
         <button type="button" class="btn scan-btn" aria-label="Scan barcode" onClick={() => setScanning(true)}>▥ Scan</button>
       </form>
+      {props.onCreateNew && (
+        <button class="btn ghost block create-new" onClick={() => props.onCreateNew!(query.trim())}>
+          + Create a new food{query.trim() ? ` called "${query.trim()}"` : ''} (your own numbers, or ask an AI)
+        </button>
+      )}
 
       {busy && <p class="muted center-text">Looking up…</p>}
       {notFound && (

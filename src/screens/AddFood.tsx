@@ -57,8 +57,8 @@ export function AddFood(props: { date: ISODate; meal: string; settings: Settings
             autoFocus
             onPick={(f) => navigate('log', date, meal, f.id!)}
             onCreate={(barcode) => navigate('food', 'new', date, meal, ...(barcode ? [barcode] : []))}
+            onCreateNew={() => navigate('food', 'new', date, meal)}
           />
-          <button class="btn ghost block" onClick={() => navigate('food', 'new', date, meal)}>+ Create a food from a label</button>
         </>
       )}
       {tab === 'recipes' && <RecipeList onPick={(r) => navigate('logrecipe', date, meal, r.id!)} />}

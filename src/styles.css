@@ -246,3 +246,4 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .meal-row .ingredient-row { border-top: 0; grid-template-columns: 1fr 64px minmax(1.2em, auto) 40px; }
 .small-link { font-size: 0.82rem; padding: 0 0 8px; text-align: left; }
 .small-note { margin: 0 0 8px; font-size: 0.8rem; }
+.create-new { margin: 8px 0 0; text-align: left; font-weight: 500; padding-left: 4px; }

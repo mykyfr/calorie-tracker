@@ -22,9 +22,20 @@ export function FoodEditor(props: { foodId: string; date?: string; meal?: string
   return <FoodForm key={props.foodId} food={food} date={props.date} meal={props.meal} barcode={props.barcode} />;
 }
 
-function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: string }) {
+/**
+ * A new food created from inside another screen (e.g. while building a saved meal or
+ * recipe), so that screen's unsaved work isn't lost. Calls `onSaved` with the new food's id.
+ */
+export function NewFoodInline(props: { initialName?: string; barcode?: string; onSaved: (id: number) => void; onCancel: () => void }) {
+  return <FoodForm initialName={props.initialName} barcode={props.barcode} onSaved={props.onSaved} onCancel={props.onCancel} />;
+}
+
+function FoodForm(props: {
+  food?: Food; date?: string; meal?: string; barcode?: string;
+  initialName?: string; onSaved?: (id: number) => void; onCancel?: () => void;
+}) {
   const existing = props.food;
-  const [name, setName] = useState(existing?.name ?? '');
+  const [name, setName] = useState(existing?.name ?? props.initialName ?? '');
   const [brand, setBrand] = useState(existing?.brand ?? '');
   const [barcode, setBarcode] = useState(existing?.barcode ?? props.barcode ?? '');
   const [basis, setBasis] = useState<'100g' | 'serving'>('100g');
@@ -58,7 +69,8 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: 
       per100g,
       servings: cleanServings,
     });
-    if (props.date && props.meal) replace('log', props.date, props.meal, id);
+    if (props.onSaved) props.onSaved(id);
+    else if (props.date && props.meal) replace('log', props.date, props.meal, id);
     else goBack('more', 'foods');
   }
 
@@ -75,7 +87,17 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: 
 
   return (
     <main class="page">
-      <Header title={existing ? 'Edit food' : 'New food'} back />
+      {props.onCancel ? (
+        <Header title="New food" action={<button class="link" onClick={props.onCancel}>Cancel</button>} />
+      ) : (
+        <Header title={existing ? 'Edit food' : 'New food'} back />
+      )}
+      {!existing && (
+        <p class="muted">
+          Copy the numbers from the label. No label, or it's missing vitamins? Type the name, then use "Ask an AI" in the
+          Nutrition section to fill in the rest.
+        </p>
+      )}
       {existing?.source === 'off' && <p class="muted">From Open Food Facts. Your edits are kept on this phone only.</p>}
       {existing?.source === 'cofid' && (
         <p class="muted">From the UK food database (McCance and Widdowson's, CoFID). Your edits are kept on this phone only.</p>
@@ -123,7 +145,7 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: 
       </Card>
 
       {error && <p class="warning danger">{error}</p>}
-      <button class="btn primary block" onClick={save}>{props.date ? 'Save and continue' : 'Save food'}</button>
+      <button class="btn primary block" onClick={save}>{props.onSaved ? 'Save and add it' : props.date ? 'Save and continue' : 'Save food'}</button>
       {existing && <button class="btn danger block" onClick={remove}>Delete food</button>}
     </main>
   );
@@ -155,7 +177,7 @@ function AiFill(props: { name: string; brand: string; values: Record<string, str
 
   return (
     <details class="explainer">
-      <summary>Missing vitamins and minerals? Ask an AI</summary>
+      <summary>No label, or missing vitamins? Ask an AI</summary>
       <ol class="steps">
         <li>
           <button class="btn small" disabled={!props.name.trim()} onClick={async () => {

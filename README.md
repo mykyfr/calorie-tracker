@@ -82,6 +82,8 @@ in **Settings**).
 - **AI estimates are saved as foods** ("AI estimate" brand), so changing the grams later rescales everything. Older
   AI entries and saved-meal items can be converted ("Make it a food you can reuse" / "Make adjustable"), and any
   quick entry can be scaled with "Had more or less?".
+- **Create a food from anywhere you search**: "+ Create a new food" sits under the search box, including while
+  building a saved meal or recipe, and the new food goes straight in without losing what you'd entered.
 - **Fill in a food's missing vitamins with AI**: in the food editor, "Missing vitamins and minerals? Ask an AI" copies
   a prompt with the food's name and label values; paste the reply and only the blank boxes are filled.
 

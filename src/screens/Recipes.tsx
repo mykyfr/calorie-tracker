@@ -12,6 +12,7 @@ import { useLive } from '../hooks';
 import { goBack, navigate } from '../router';
 import { Card, Header, NumField, TextField } from '../ui/components';
 import { FoodPicker } from '../ui/FoodPicker';
+import { NewFoodInline } from './FoodEditor';
 import { kcal, parseNum } from '../ui/format';
 
 export function RecipesScreen() {
@@ -49,6 +50,7 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
   const [cooked, setCooked] = useState(recipe?.cookedWeightG ? String(recipe.cookedWeightG) : '');
   const [rows, setRows] = useState<Row[]>(recipe?.ingredients.map((i) => ({ foodId: i.foodId, grams: String(i.grams) })) ?? []);
   const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState<string | undefined>();
   const [error, setError] = useState('');
   const foods = useLive(() => db.foods.toArray(), [], [] as Food[]);
   const byId = new Map(foods.map((f) => [f.id!, f]));
@@ -62,11 +64,16 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
   const rawWeight = rows.reduce((s, r) => s + (parseNum(r.grams) || 0), 0);
   const cookedG = parseNum(cooked);
 
+  if (creating !== undefined) {
+    return <NewFoodInline initialName={creating} onCancel={() => setCreating(undefined)}
+      onSaved={(id) => { setRows((old) => [...old, { foodId: id, grams: '100' }]); setCreating(undefined); setPicking(false); }} />;
+  }
   if (picking) {
     return (
       <main class="page">
         <Header title="Add ingredient" action={<button class="link" onClick={() => setPicking(false)}>Cancel</button>} />
-        <FoodPicker autoFocus onPick={(f) => { setRows([...rows, { foodId: f.id!, grams: '100' }]); setPicking(false); }} />
+        <FoodPicker autoFocus onPick={(f) => { setRows([...rows, { foodId: f.id!, grams: '100' }]); setPicking(false); }}
+          onCreateNew={setCreating} />
       </main>
     );
   }
@@ -226,6 +233,8 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
   const [name, setName] = useState(meal?.name ?? '');
   const [rows, setRows] = useState<MealRow[]>(meal?.items.map(rowFor) ?? []);
   const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState<string | undefined>();
+  const [barcode, setBarcode] = useState<string | undefined>();
   const [error, setError] = useState('');
   const foods = useLive(() => db.foods.toArray(), [], [] as Food[]);
   const byId = new Map(foods.map((f) => [f.id!, f]));
@@ -233,18 +242,26 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
   const total = sumNutrients(applied.filter((x): x is SavedMealItem => !!x).map((i) => i.nutrients));
   const setAmount = (i: number, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: v } : r)));
 
+  const addFood = (f: Food) => {
+    const s0 = f.servings[0];
+    const item: SavedMealItem = s0
+      ? { kind: 'food', foodId: f.id!, grams: s0.grams, servingLabel: s0.label, servingCount: 1, name: f.name, nutrients: scaleNutrients(f.per100g, s0.grams) }
+      : { kind: 'food', foodId: f.id!, grams: 100, name: f.name, nutrients: scaleNutrients(f.per100g, 100) };
+    setRows((old) => [...old, rowFor(item)]);
+    setPicking(false);
+    setCreating(undefined);
+  };
+
+  if (creating !== undefined) {
+    return <NewFoodInline initialName={creating} barcode={barcode} onCancel={() => setCreating(undefined)}
+      onSaved={async (id) => addFood((await db.foods.get(id))!)} />;
+  }
   if (picking) {
     return (
       <main class="page">
         <Header title="Add a food" action={<button class="link" onClick={() => setPicking(false)}>Cancel</button>} />
-        <FoodPicker autoFocus onPick={(f) => {
-          const s0 = f.servings[0];
-          const item: SavedMealItem = s0
-            ? { kind: 'food', foodId: f.id!, grams: s0.grams, servingLabel: s0.label, servingCount: 1, name: f.name, nutrients: scaleNutrients(f.per100g, s0.grams) }
-            : { kind: 'food', foodId: f.id!, grams: 100, name: f.name, nutrients: scaleNutrients(f.per100g, 100) };
-          setRows([...rows, rowFor(item)]);
-          setPicking(false);
-        }} />
+        <FoodPicker autoFocus onPick={addFood} onCreateNew={(n) => { setBarcode(undefined); setCreating(n); }}
+          onCreate={(code) => { setBarcode(code); setCreating(''); }} />
       </main>
     );
   }
