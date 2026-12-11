@@ -14,7 +14,7 @@
  * common alternative names ("fiber", "Vitamin C", "vitamin_c_mg"...) and reads units
  * written in values ("12 mg", "300 mcg", "250 kJ").
  */
-import { fromDisplay, NUTRIENTS, type NutrientId, type Nutrients } from '../core/nutrients';
+import { fromDisplay, NUTRIENTS, toDisplay, type NutrientId, type Nutrients } from '../core/nutrients';
 import { checkEnergy } from './off';
 
 export interface AiItem {
@@ -53,6 +53,37 @@ export function aiPrompt(): string {
     'What I ate:',
     '',
   ].join('\n');
+}
+
+/**
+ * Prompt for filling in ONE food's missing nutrients, per 100 g. Values already known
+ * (e.g. from the label) are given to the AI so its estimate fits them.
+ */
+export function foodPrompt(name: string, brand: string | undefined, knownPer100g: Nutrients): string {
+  const keys = NUTRIENTS.map((n) => `${n.id} (${n.displayUnit})`).join(', ');
+  const known = NUTRIENTS.filter((n) => knownPer100g[n.id] !== undefined)
+    .map((n) => `${n.id}: ${+toDisplay(n.id, knownPer100g[n.id]!).toPrecision(4)} ${n.displayUnit}`)
+    .join(', ');
+  return [
+    `I'm adding a food to my calorie tracker app: "${name}"${brand ? ` (${brand})` : ''}.`,
+    known ? `Its label says, per 100 g: ${known}.` : '',
+    '',
+    'Estimate the full nutrition of exactly 100 g of it.',
+    "- Base it on typical UK food composition (McCance and Widdowson's tables, UK labels) and on similar products. If it's fortified (e.g. high-protein or added-calcium milk), allow for that.",
+    '- Keep the label values above as they are, and make the rest consistent with them.',
+    '- Give your best estimate for every nutrient listed. Only leave one out if you have no reasonable basis at all.',
+    '- Reply with ONE json code block in exactly this format:',
+    '',
+    '```json',
+    `{"items": [{"name": "${name.replace(/"/g, "'")}", "grams": 100, "kcal": 0, "protein": 0}]}`,
+    '```',
+    '',
+    `Use exactly these keys, with values as plain numbers in these units: ${keys}.`,
+    '',
+    'After the code block, add one short line on anything you were unsure about.',
+  ]
+    .filter((l, i, all) => !(l === '' && all[i - 1] === ''))
+    .join('\n');
 }
 
 // ── Reading the reply ────────────────────────────────────────────────────────

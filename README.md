@@ -76,6 +76,14 @@ in **Settings**).
 - **Goal weight** (More → Profile and goal): the Weight and Insights screens show progress and roughly when you'll
   get there, at your recent trend rate (or your planned rate if there isn't enough data yet).
 - **Restoring a backup** first saves a copy of what's on the phone now to Downloads.
+- **Saved meals** (More → Saved meals, or the Meals tab when adding): build one from your foods with an amount for
+  each, edit it later, and "Save as a copy" for variations (e.g. a smoothie with different milk). Adding it logs each
+  food as its own line, so you can change any amount that day and every nutrient follows.
+- **AI estimates are saved as foods** ("AI estimate" brand), so changing the grams later rescales everything. Older
+  AI entries and saved-meal items can be converted ("Make it a food you can reuse" / "Make adjustable"), and any
+  quick entry can be scaled with "Had more or less?".
+- **Fill in a food's missing vitamins with AI**: in the food editor, "Missing vitamins and minerals? Ask an AI" copies
+  a prompt with the food's name and label values; paste the reply and only the blank boxes are filled.
 
 ## Vitamins and minerals report
 

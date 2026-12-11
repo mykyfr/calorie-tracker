@@ -5,7 +5,7 @@
  */
 import { useState } from 'preact/hooks';
 import { db } from '../data/db';
-import { repo } from '../data/repo';
+import { gramsFromName, repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { goBack, navigate, replace } from '../router';
@@ -19,7 +19,8 @@ import { describeAmount } from './Today';
 export function EditEntry(props: { id: number; settings: Settings; today: ISODate }) {
   const entry = useLive(() => db.entries.get(props.id), [props.id], undefined);
   if (!entry) return <main class="page"><Header title="Entry" back /><p class="muted">This entry no longer exists.</p></main>;
-  return <EntryForm key={entry.id} entry={entry} settings={props.settings} today={props.today} />;
+  // Re-key when the entry is rescaled or converted, so the form shows the new numbers.
+  return <EntryForm key={`${entry.id}-${entry.kind}-${entry.nutrients.kcal}`} entry={entry} settings={props.settings} today={props.today} />;
 }
 
 function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Settings; today: ISODate }) {
@@ -65,6 +66,7 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
   return (
     <main class="page">
       <Header title={isQuick ? 'Quick add' : entry.name} back />
+      {isQuick && <QuickAmount entry={entry} />}
       <Card>
         {isQuick ? (
           <>
@@ -128,4 +130,53 @@ function round(n: Record<string, number | undefined>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const k of Object.keys(n).sort()) if (n[k] !== undefined) out[k] = +n[k]!.toPrecision(4);
   return out;
+}
+
+/**
+ * For quick entries (AI estimates, quick adds): scale everything for "I had more or less",
+ * or turn the entry into a food so grams can be changed like any other food.
+ */
+function QuickAmount({ entry }: { entry: LogEntry }) {
+  const named = gramsFromName(entry.name);
+  const [g, setG] = useState(named ? String(Math.round(named.grams)) : '');
+  const [pct, setPct] = useState('100');
+  const newG = parseNum(g);
+  return (
+    <Card>
+      <h2>Had more or less?</h2>
+      {named ? (
+        <>
+          <NumField label="Amount eaten" value={g} onInput={setG} suffix="g" />
+          <div class="btn-row">
+            <button class="btn small" disabled={!(newG > 0) || newG === named.grams}
+              onClick={() => repo.scaleEntry(entry.id!, newG / named.grams)}>
+              Change to {newG > 0 ? Math.round(newG) : '–'} g (every nutrient scales)
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <NumField label="Portion compared with what's logged" value={pct} onInput={setPct} suffix="%" />
+          <div class="btn-row">
+            <button class="btn small" disabled={!(parseNum(pct) > 0) || parseNum(pct) === 100}
+              onClick={() => repo.scaleEntry(entry.id!, parseNum(pct) / 100)}>
+              Scale to {parseNum(pct) > 0 ? Math.round(parseNum(pct)) : '–'}% (every nutrient scales)
+            </button>
+          </div>
+        </>
+      )}
+      <details class="explainer">
+        <summary>Make it a food you can reuse</summary>
+        <p class="muted">
+          Saves this as a food in My foods (per 100 g), so you can search for it, log it by grams and every vitamin
+          and mineral adjusts. {named ? '' : 'How much did this entry weigh?'}
+        </p>
+        {!named && <NumField label="Weight of this entry" value={g} onInput={setG} suffix="g" />}
+        <button class="btn small" disabled={!(named || newG > 0)}
+          onClick={() => repo.makeEntryAdjustable(entry.id!, named ? undefined : newG)}>
+          Save as a food
+        </button>
+      </details>
+    </Card>
+  );
 }

@@ -242,3 +242,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .pct.good { color: var(--good); } .pct.warn { color: var(--warn); } .pct.bad { color: var(--bad); }
 .menu-label { display: block; }
 .menu-sub { display: block; margin-top: 2px; font-size: 0.8rem; }
+.meal-row { border-top: 1px solid var(--line); }
+.meal-row .ingredient-row { border-top: 0; grid-template-columns: 1fr 64px minmax(1.2em, auto) 40px; }
+.small-link { font-size: 0.82rem; padding: 0 0 8px; text-align: left; }
+.small-note { margin: 0 0 8px; font-size: 0.8rem; }

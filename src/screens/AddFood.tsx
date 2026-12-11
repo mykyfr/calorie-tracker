@@ -10,7 +10,7 @@ import { aiPrompt, parseAiReply, type AiItem } from '../data/aiImport';
 import { NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
 import { db } from '../data/db';
 import { recipeTotals, repo } from '../data/repo';
-import type { Food, LogEntry, Recipe, SavedMeal, Settings } from '../data/types';
+import type { Food, LogEntry, Recipe, SavedMeal, SavedMealItem, Settings } from '../data/types';
 import { useLive } from '../hooks';
 import { goBack, navigate, replace } from '../router';
 import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
@@ -80,7 +80,13 @@ function RecipeList(props: { onPick: (r: Recipe) => void }) {
   return (
     <>
       <button class="btn block" onClick={() => navigate('recipe', 'new')}>+ New recipe</button>
-      {sorted.length === 0 && <p class="muted center-text">No recipes yet. A recipe is a list of ingredients that makes a number of portions.</p>}
+      {sorted.length === 0 && (
+        <p class="muted center-text">
+          No recipes yet. A recipe is something you cook in one go and split into portions, like a chilli or pasta bake.
+          It's logged as one line, by portions or grams. For things you put together each time, like a smoothie, a saved
+          meal is easier.
+        </p>
+      )}
       {sorted.length > 0 && (
         <div class="list">
           {sorted.map((r) => (
@@ -100,10 +106,11 @@ function SavedMealList(props: { date: ISODate; meal: string }) {
   const sorted = [...meals].sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0) || a.name.localeCompare(b.name));
   return (
     <>
+      <button class="btn block" onClick={() => navigate('meal', 'new')}>+ New saved meal</button>
       {sorted.length === 0 && (
         <p class="muted center-text">
-          No saved meals yet. Log a meal you eat often (like your usual breakfast), then on the Today screen tap
-          "Save as meal" under it.
+          A saved meal is a set of foods you often have together, like a smoothie. You can also log a meal and tap
+          "Save as meal" under it on the Today screen.
         </p>
       )}
       {sorted.length > 0 && (
@@ -119,7 +126,12 @@ function SavedMealList(props: { date: ISODate; meal: string }) {
           ))}
         </div>
       )}
-      {sorted.length > 0 && <p class="muted">Tap a meal to add all of it.</p>}
+      {sorted.length > 0 && (
+        <p class="muted">
+          Tap a meal to add all of it. Each food goes in as its own line, so you can change an amount afterwards.{' '}
+          <button class="link" onClick={() => navigate('more', 'meals')}>Edit saved meals</button>
+        </p>
+      )}
     </>
   );
 }
@@ -315,6 +327,7 @@ function AiImport(props: { date: ISODate; meal: string }) {
   const [asOne, setAsOne] = useState(false);
   const [oneName, setOneName] = useState('');
   const [saveAs, setSaveAs] = useState('');
+  const [asFoods, setAsFoods] = useState(true);
   const [saving, setSaving] = useState(false);
 
   let parsed: { items: AiItem[]; warnings: string[] } | undefined;
@@ -342,11 +355,25 @@ function AiImport(props: { date: ISODate; meal: string }) {
   async function add() {
     if (!items.length) return;
     setSaving(true);
+    const totalGrams = items.reduce((s, i) => s + (i.grams ?? 0), 0);
     const entries = asOne
-      ? [{ name: oneName.trim() || items.map((i) => i.name).join(', ').slice(0, 80), nutrients: total }]
-      : items.map((i) => ({ name: label(i), nutrients: i.nutrients }));
-    for (const e of entries) await repo.quickAdd(props.date, props.meal, e.nutrients, e.name);
-    if (saveAs.trim()) await repo.saveMeal({ name: saveAs.trim(), items: entries.map((e) => ({ kind: 'quick' as const, ...e })) });
+      ? [{ name: oneName.trim() || items.map((i) => i.name).join(', ').slice(0, 80), grams: items.every((i) => i.grams) ? totalGrams : undefined, nutrients: total }]
+      : items.map((i) => ({ name: i.name, grams: i.grams, nutrients: i.nutrients }));
+    const mealItems: SavedMealItem[] = [];
+    for (const e of entries) {
+      if (asFoods && e.grams && e.grams > 0) {
+        // Saved as a food per 100 g, so changing the grams later rescales every nutrient.
+        const foodId = await repo.saveEstimatedFood(e.name, e.grams, e.nutrients);
+        const food = (await db.foods.get(foodId))!;
+        await repo.logFood(food, props.date, props.meal, { grams: e.grams });
+        mealItems.push({ kind: 'food', foodId, grams: e.grams, name: food.name, nutrients: e.nutrients });
+      } else {
+        const name = e.grams ? `${e.name} (${Math.round(e.grams)} g)` : e.name;
+        await repo.quickAdd(props.date, props.meal, e.nutrients, name);
+        mealItems.push({ kind: 'quick', name, nutrients: e.nutrients });
+      }
+    }
+    if (saveAs.trim()) await repo.saveMeal({ name: saveAs.trim(), items: mealItems });
     goBack('today', props.date);
   }
 
@@ -407,6 +434,10 @@ function AiImport(props: { date: ISODate; meal: string }) {
             <input type="checkbox" checked={asOne} onChange={() => setAsOne(!asOne)} /> Add as one entry instead of separate items
           </label>
           {asOne && <TextField label="Entry name" value={oneName} onInput={setOneName} placeholder="e.g. Chicken curry and rice" />}
+          <label class="check">
+            <input type="checkbox" checked={asFoods} onChange={() => setAsFoods(!asFoods)} /> Save as foods, so you can change the
+            grams later and every nutrient adjusts (recommended)
+          </label>
           <TextField label="Also save as a meal to reuse (optional)" value={saveAs} onInput={setSaveAs} placeholder="e.g. My chicken curry" />
           <button class="btn primary block" disabled={!items.length || saving} onClick={add}>
             Add {asOne ? '1 entry' : `${items.length} item${items.length === 1 ? '' : 's'}`} ({kcal(total.kcal)} kcal)

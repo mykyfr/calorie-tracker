@@ -4,10 +4,10 @@
  * Also: managing saved meals ("usual breakfast").
  */
 import { useState } from 'preact/hooks';
-import { scaleNutrients, sumNutrients } from '../core/nutrients';
+import { scaleNutrients, sumNutrients, type NutrientId, type Nutrients } from '../core/nutrients';
 import { db } from '../data/db';
-import { repo } from '../data/repo';
-import type { Food, Recipe, SavedMeal } from '../data/types';
+import { gramsFromName, repo, withGrams } from '../data/repo';
+import type { Food, Recipe, SavedMeal, SavedMealItem } from '../data/types';
 import { useLive } from '../hooks';
 import { goBack, navigate } from '../router';
 import { Card, Header, NumField, TextField } from '../ui/components';
@@ -71,14 +71,19 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
     );
   }
 
-  async function save() {
+  async function save(asCopy = false) {
     if (!name.trim()) return setError('Give the recipe a name.');
     if (!(portions > 0)) return setError('How many portions does it make?');
     const ingredients = rows.map((r) => ({ foodId: r.foodId, grams: parseNum(r.grams) })).filter((i) => i.grams > 0);
     if (ingredients.length === 0) return setError('Add at least one ingredient.');
+    let finalName = name.trim();
+    if (asCopy) {
+      finalName = prompt('Name for the copy', finalName === recipe?.name ? `${finalName} (copy)` : finalName)?.trim() ?? '';
+      if (!finalName) return;
+    }
     await repo.saveRecipe({
-      ...(recipe ?? { favourite: false }),
-      name: name.trim(),
+      ...(recipe && !asCopy ? recipe : { favourite: false }),
+      name: finalName,
       servings: portions,
       cookedWeightG: cookedG > 0 ? cookedG : undefined,
       ingredients,
@@ -132,7 +137,8 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
         )}
       </Card>
       {error && <p class="warning danger">{error}</p>}
-      <button class="btn primary block" onClick={save}>Save recipe</button>
+      <button class="btn primary block" onClick={() => save()}>Save recipe</button>
+      {recipe && <button class="btn block" onClick={() => save(true)}>Save as a copy (for a variation)</button>}
       {recipe && (
         <button class="btn danger block" onClick={async () => {
           if (!confirm(`Delete "${recipe.name}"? Past diary entries keep their numbers.`)) return;
@@ -148,41 +154,183 @@ export function SavedMealsScreen() {
   const meals = useLive(() => db.savedMeals.orderBy('name').toArray(), [], [] as SavedMeal[]);
   return (
     <main class="page">
-      <Header title="Saved meals" back />
+      <Header title="Saved meals" back action={<button class="link" onClick={() => navigate('meal', 'new')}>+ New</button>} />
+      <p class="muted">
+        A saved meal is a set of foods you often have together, like a smoothie or your usual breakfast. Adding it logs
+        each food as its own line, so you can still change any amount that day.
+      </p>
       {meals.length === 0 && (
         <p class="muted center-text">
-          No saved meals yet. Log a meal you eat often, then tap "Save as meal" under it on the Today screen.
+          No saved meals yet. Tap + New, or log a meal and tap "Save as meal" under it on the Today screen.
         </p>
       )}
-      {meals.map((m) => <SavedMealCard key={m.id} meal={m} />)}
+      {meals.length > 0 && (
+        <div class="list">
+          {meals.map((m) => (
+            <button class="entry" onClick={() => navigate('meal', m.id!)}>
+              <span class="entry-name">
+                {m.name}
+                <span class="muted"> · {m.items.map((i) => i.name).join(', ')}</span>
+              </span>
+              <span class="entry-kcal">{kcal(sumNutrients(m.items.map((i) => i.nutrients)).kcal)}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </main>
   );
 }
 
-function SavedMealCard({ meal }: { meal: SavedMeal }) {
+export function SavedMealEditor(props: { mealId: string }) {
+  const isNew = props.mealId === 'new';
+  const meal = useLive(() => (isNew ? undefined : db.savedMeals.get(Number(props.mealId))), [props.mealId], undefined);
+  if (!isNew && !meal) return <main class="page"><Header title="Saved meal" back /></main>;
+  return <SavedMealForm key={props.mealId} meal={meal} />;
+}
+
+/** One line being edited: the item plus its amount as typed (g, servings, portions or %). */
+interface MealRow { item: SavedMealItem; amount: string }
+
+function rowFor(item: SavedMealItem): MealRow {
+  if (item.kind === 'food') return { item, amount: String(+(item.servingLabel && item.servingCount ? item.servingCount : item.grams).toFixed(2)) };
+  if (item.kind === 'recipe') return { item, amount: String(item.portions) };
+  const named = gramsFromName(item.name);
+  return { item, amount: named ? String(Math.round(named.grams)) : '100' };
+}
+
+/** The item with the typed amount applied, nutrients included. */
+function applyRow(row: MealRow, byId: Map<number, Food>): SavedMealItem | undefined {
+  const a = parseNum(row.amount);
+  if (!(a > 0)) return undefined;
+  const it = row.item;
+  if (it.kind === 'food') {
+    const food = byId.get(it.foodId);
+    const serving = it.servingLabel ? food?.servings.find((s) => s.label === it.servingLabel) : undefined;
+    const grams = serving ? serving.grams * a : it.servingLabel && it.servingCount ? (it.grams / it.servingCount) * a : a;
+    const nutrients = food ? scaleNutrients(food.per100g, grams) : scaleAll(it.nutrients, grams / it.grams);
+    return { ...it, grams, servingCount: it.servingLabel ? a : undefined, name: food?.name ?? it.name, nutrients };
+  }
+  if (it.kind === 'recipe') return { ...it, portions: a, nutrients: scaleAll(it.nutrients, a / it.portions) };
+  const named = gramsFromName(it.name);
+  const factor = named ? a / named.grams : a / 100;
+  return { ...it, name: named ? withGrams(named.base, a) : it.name, nutrients: scaleAll(it.nutrients, factor) };
+}
+
+function scaleAll(n: Nutrients, f: number): Nutrients {
+  const out: Nutrients = {};
+  for (const [k, v] of Object.entries(n) as [NutrientId, number][]) out[k] = v * f;
+  return out;
+}
+
+function SavedMealForm({ meal }: { meal?: SavedMeal }) {
+  const [name, setName] = useState(meal?.name ?? '');
+  const [rows, setRows] = useState<MealRow[]>(meal?.items.map(rowFor) ?? []);
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState('');
+  const foods = useLive(() => db.foods.toArray(), [], [] as Food[]);
+  const byId = new Map(foods.map((f) => [f.id!, f]));
+  const applied = rows.map((r) => applyRow(r, byId));
+  const total = sumNutrients(applied.filter((x): x is SavedMealItem => !!x).map((i) => i.nutrients));
+  const setAmount = (i: number, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: v } : r)));
+
+  if (picking) {
+    return (
+      <main class="page">
+        <Header title="Add a food" action={<button class="link" onClick={() => setPicking(false)}>Cancel</button>} />
+        <FoodPicker autoFocus onPick={(f) => {
+          const s0 = f.servings[0];
+          const item: SavedMealItem = s0
+            ? { kind: 'food', foodId: f.id!, grams: s0.grams, servingLabel: s0.label, servingCount: 1, name: f.name, nutrients: scaleNutrients(f.per100g, s0.grams) }
+            : { kind: 'food', foodId: f.id!, grams: 100, name: f.name, nutrients: scaleNutrients(f.per100g, 100) };
+          setRows([...rows, rowFor(item)]);
+          setPicking(false);
+        }} />
+      </main>
+    );
+  }
+
+  async function save(asCopy = false) {
+    let n = name.trim();
+    if (!n) return setError('Give the meal a name.');
+    const items = applied.filter((x): x is SavedMealItem => !!x);
+    if (items.length === 0) return setError('Add at least one food.');
+    if (items.length < rows.length) return setError('Check the amounts: each one needs a number above 0.');
+    if (asCopy) {
+      n = prompt('Name for the copy', n === meal?.name ? `${n} (copy)` : n)?.trim() ?? '';
+      if (!n) return;
+    }
+    await repo.saveMeal(asCopy || !meal ? { name: n, items } : { ...meal, name: n, items });
+    goBack('more', 'meals');
+  }
+
+  async function makeAdjustable(i: number) {
+    const it = rows[i]!.item;
+    const named = it.kind === 'quick' ? gramsFromName(it.name) : undefined;
+    const a = parseNum(rows[i]!.amount);
+    if (!named || !(a > 0)) return;
+    const scaled = scaleAll(it.nutrients, a / named.grams);
+    const foodId = await repo.saveEstimatedFood(named.base, a, scaled);
+    const item: SavedMealItem = { kind: 'food', foodId, grams: a, name: named.base, nutrients: scaled };
+    setRows(rows.map((r, j) => (j === i ? rowFor(item) : r)));
+  }
+
   return (
-    <Card>
-      <div class="meal-head">
-        <h2>{meal.name}</h2>
-        <span class="muted">{kcal(sumNutrients(meal.items.map((i) => i.nutrients)).kcal)} kcal</span>
-      </div>
-      {meal.items.map((item, i) => (
-        <div class="entry static">
-          <span class="entry-name">{item.name}</span>
-          <span class="entry-kcal muted">{kcal(item.nutrients.kcal ?? 0)}</span>
-          <button class="icon-btn" aria-label={`Remove ${item.name}`} onClick={() =>
-            repo.saveMeal({ ...meal, items: meal.items.filter((_, j) => j !== i) })}>×</button>
+    <main class="page">
+      <Header title={meal ? 'Edit saved meal' : 'New saved meal'} back />
+      <Card>
+        <TextField label="Name" value={name} onInput={setName} placeholder="e.g. Smoothie (protein milk)" autoFocus={!meal} />
+      </Card>
+      <Card>
+        <h2>Foods</h2>
+        {rows.length === 0 && <p class="muted">Nothing yet. Add the foods you have together.</p>}
+        {rows.map((r, i) => {
+          const it = r.item;
+          const named = it.kind === 'quick' ? gramsFromName(it.name) : undefined;
+          const unit = it.kind === 'food' ? (it.servingLabel ? `× ${it.servingLabel}` : 'g') : it.kind === 'recipe' ? 'portions' : named ? 'g' : '%';
+          const label = it.kind === 'quick' && named ? named.base : it.kind === 'food' ? (byId.get(it.foodId)?.name ?? it.name) : it.name;
+          return (
+            <div class="meal-row">
+              <div class="ingredient-row">
+                <span class="entry-name">
+                  {label}
+                  <span class="muted"> · {applied[i] ? kcal(applied[i]!.nutrients.kcal ?? 0) : '–'} kcal</span>
+                </span>
+                <input type="text" inputMode="decimal" value={r.amount} aria-label={`Amount of ${label}`}
+                  onInput={(e) => setAmount(i, (e.target as HTMLInputElement).value)} />
+                <span class="field-suffix">{unit}</span>
+                <button class="icon-btn" aria-label={`Remove ${label}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
+              </div>
+              {it.kind === 'quick' && (
+                named ? (
+                  <button class="link small-link" onClick={() => makeAdjustable(i)}>
+                    Make adjustable: save as a food so every nutrient follows the grams
+                  </button>
+                ) : (
+                  <p class="muted small-note">Fixed numbers: change the % to scale them.</p>
+                )
+              )}
+            </div>
+          );
+        })}
+        <button class="btn block" onClick={() => setPicking(true)}>+ Add a food</button>
+      </Card>
+      <Card class="highlight">
+        <div class="muted">Whole meal</div>
+        <div class="big">{kcal(total.kcal ?? 0)} kcal</div>
+        <div class="muted">
+          Protein {Math.round(total.protein ?? 0)} g · carbs {Math.round(total.carbs ?? 0)} g · fat {Math.round(total.fat ?? 0)} g
         </div>
-      ))}
-      <div class="btn-row">
-        <button class="btn small" onClick={async () => {
-          const name = prompt('Rename meal', meal.name)?.trim();
-          if (name) await repo.saveMeal({ ...meal, name });
-        }}>Rename</button>
-        <button class="btn small danger" onClick={async () => {
-          if (confirm(`Delete saved meal "${meal.name}"?`)) await repo.deleteSavedMeal(meal.id!);
-        }}>Delete</button>
-      </div>
-    </Card>
+      </Card>
+      {error && <p class="warning danger">{error}</p>}
+      <button class="btn primary block" onClick={() => save()}>Save meal</button>
+      {meal && <button class="btn block" onClick={() => save(true)}>Save as a copy (e.g. a version with different milk)</button>}
+      {meal && (
+        <button class="btn danger block" onClick={async () => {
+          if (!confirm(`Delete saved meal "${meal.name}"? Past diary entries stay.`)) return;
+          await repo.deleteSavedMeal(meal.id!);
+          goBack('more', 'meals');
+        }}>Delete meal</button>
+      )}
+    </main>
   );
 }

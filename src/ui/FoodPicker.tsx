@@ -37,7 +37,7 @@ export function FoodPicker(props: {
 
   const q = query.trim().toLowerCase();
   const local = foods
-    .filter((f) => !q || `${f.name} ${f.brand ?? ''}`.toLowerCase().includes(q))
+    .filter((f) => matchesWords(`${f.name} ${f.brand ?? ''}`, q))
     .sort((a, b) => Number(b.favourite) - Number(a.favourite) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0) || a.name.localeCompare(b.name))
     .slice(0, q ? 50 : 30);
   const savedCodes = new Set(foods.map((f) => f.cofidCode).filter(Boolean));
@@ -172,4 +172,17 @@ export function FoodPicker(props: {
       )}
     </div>
   );
+}
+
+/**
+ * Every typed word must start a word in the text, in any order: "milk semi" finds
+ * "Milk, semi-skimmed", "pb" doesn't match "apple". A single word can also match anywhere
+ * inside, so "skimmed" still finds "semi-skimmed".
+ */
+export function matchesWords(text: string, query: string): boolean {
+  const words = query.toLowerCase().split(/[^a-z0-9%]+/).filter(Boolean);
+  if (!words.length) return true;
+  const t = text.toLowerCase();
+  const starts = t.split(/[^a-z0-9%]+/).filter(Boolean);
+  return words.every((w) => starts.some((s) => s.startsWith(w)) || (words.length === 1 && t.includes(w)));
 }

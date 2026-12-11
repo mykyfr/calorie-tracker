@@ -13,6 +13,7 @@ import { goBack, navigate } from '../router';
 import { Card, Header, NumField, Segmented } from '../ui/components';
 import { kcal, parseNum } from '../ui/format';
 import { ProfileForm } from './ProfileForm';
+import { matchesWords } from '../ui/FoodPicker';
 
 export function More(props: { settings: Settings }) {
   const last = props.settings.lastBackupAt;
@@ -89,7 +90,7 @@ export function ProfileScreen(props: { today: ISODate; settings: Settings }) {
 export function FoodsScreen() {
   const foods = useLive(() => db.foods.orderBy('name').toArray(), [], [] as Food[]);
   const [q, setQ] = useState('');
-  const list = foods.filter((f) => `${f.name} ${f.brand ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const list = foods.filter((f) => matchesWords(`${f.name} ${f.brand ?? ''}`, q));
   return (
     <main class="page">
       <Header title="My foods" back action={<button class="link" onClick={() => navigate('food', 'new')}>+ New</button>} />

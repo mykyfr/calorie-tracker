@@ -9,6 +9,7 @@
  *   #/food/new|id[/date/meal[/barcode]]  create/edit a food
  *   #/logrecipe/date/meal/id  choose recipe amount
  *   #/recipe/new|id           create/edit a recipe
+ *   #/meal/new|id             create/edit a saved meal
  *   #/nutrition/date          all nutrients for a day
  *   #/nutrients               vitamins and minerals over 7–28 days
  *   #/weight  #/insights
@@ -18,7 +19,7 @@ import { useSettings, useToday } from './hooks';
 import { useRoute } from './router';
 import { Today } from './screens/Today';
 import { AddFood, LogAmount, LogRecipe } from './screens/AddFood';
-import { RecipeEditor, RecipesScreen, SavedMealsScreen } from './screens/Recipes';
+import { RecipeEditor, RecipesScreen, SavedMealEditor, SavedMealsScreen } from './screens/Recipes';
 import { EditEntry } from './screens/EditEntry';
 import { FoodEditor } from './screens/FoodEditor';
 import { Nutrition } from './screens/Nutrition';
@@ -71,6 +72,9 @@ export function App() {
       break;
     case 'recipe':
       screen = a ? <RecipeEditor recipeId={a} /> : null;
+      break;
+    case 'meal':
+      screen = a ? <SavedMealEditor mealId={a} /> : null;
       break;
     case 'entry':
       screen = a ? <EditEntry id={Number(a)} settings={settings} today={today} /> : null;

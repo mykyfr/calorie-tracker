@@ -79,6 +79,58 @@ export class CoreRepo {
   }
 
   /**
+   * Scales an entry by a factor (e.g. 0.9 = "I had 10% less"): every nutrient, the amount,
+   * the grams, and a "(150 g)" weight in a quick entry's name.
+   */
+  async scaleEntry(id: number, factor: number): Promise<void> {
+    const e = await this.db.entries.get(id);
+    if (!e || !(factor > 0) || !Number.isFinite(factor)) return;
+    const named = gramsFromName(e.name);
+    await this.db.entries.update(id, {
+      amount: e.kind === 'quick' ? e.amount : e.amount * factor,
+      grams: e.grams !== undefined ? e.grams * factor : undefined,
+      name: e.kind === 'quick' && named ? withGrams(named.base, named.grams * factor) : e.name,
+      nutrients: scaleBy(e.nutrients, factor),
+    });
+  }
+
+  /**
+   * Turns a quick entry into a food entry: saves the food per 100 g, so from then on changing
+   * the grams rescales every nutrient. The weight is `grams`, or the one at the end of the
+   * name, e.g. "Chicken curry (350 g)" (as AI estimates used to be logged). Returns the
+   * food id, or undefined if no weight is known.
+   */
+  async makeEntryAdjustable(id: number, grams?: number): Promise<number | undefined> {
+    const e = await this.db.entries.get(id);
+    if (!e || e.kind !== 'quick') return undefined;
+    const named = gramsFromName(e.name);
+    const g = grams ?? named?.grams;
+    if (!g || !(g > 0)) return undefined;
+    const base = named?.base ?? e.name;
+    const foodId = await this.saveEstimatedFood(base, g, e.nutrients);
+    await this.db.entries.update(id, { kind: 'food', refId: foodId, name: base, amount: g, unit: 'g', grams: g });
+    return foodId;
+  }
+
+  /**
+   * Saves an estimate for `grams` of a food (e.g. from an AI) as a food per 100 g, brand
+   * "AI estimate". A food with the same name from an earlier estimate is updated (its
+   * newest numbers win); past diary entries keep their own copies.
+   */
+  async saveEstimatedFood(name: string, grams: number, nutrients: Nutrients): Promise<number> {
+    const per100g = cleanNutrients(scaleBy(nutrients, 100 / grams));
+    const existing = await this.db.foods
+      .filter((f) => f.brand === AI_BRAND && f.name.toLowerCase() === name.trim().toLowerCase())
+      .first();
+    return this.saveFood({
+      ...(existing ?? { source: 'custom' as const, favourite: false, servings: [] }),
+      name: name.trim(),
+      brand: AI_BRAND,
+      per100g,
+    });
+  }
+
+  /**
    * Changes the amount of a food entry and rescales its nutrients proportionally.
    * Proportional rescaling works even if the original food has since been deleted.
    */
@@ -334,6 +386,19 @@ export class Repo extends CoreRepo {
     }
     await this.quickAdd(date, meal, item.nutrients, item.name);
   }
+}
+
+export const AI_BRAND = 'AI estimate';
+
+/** "Chicken curry (350 g)" -> { base: 'Chicken curry', grams: 350 }. */
+export function gramsFromName(name: string): { base: string; grams: number } | undefined {
+  const m = /^(.*\S)\s*\((\d+(?:\.\d+)?)\s?g\)$/.exec(name.trim());
+  const grams = m ? Number(m[2]) : NaN;
+  return m && grams > 0 ? { base: m[1]!, grams } : undefined;
+}
+
+export function withGrams(base: string, grams: number): string {
+  return `${base} (${Math.round(grams)} g)`;
 }
 
 /** The app's data actions. */

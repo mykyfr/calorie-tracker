@@ -1,0 +1,108 @@
+/** Tests for scaling entries and turning AI estimates into adjustable foods. */
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { TrackerDB } from '../src/data/db';
+import { AI_BRAND, gramsFromName, Repo, withGrams } from '../src/data/repo';
+import { foodPrompt, parseAiReply } from '../src/data/aiImport';
+
+let n = 0;
+const fresh = () => {
+  const db = new TrackerDB(`adjustable-${n++}`);
+  return { db, repo: new Repo(db) };
+};
+
+describe('gramsFromName', () => {
+  it('reads a weight at the end of a name', () => {
+    expect(gramsFromName('Chicken curry (350 g)')).toEqual({ base: 'Chicken curry', grams: 350 });
+    expect(gramsFromName('Rice (12.5g)')).toEqual({ base: 'Rice', grams: 12.5 });
+    expect(gramsFromName('Quick add')).toBeUndefined();
+    expect(gramsFromName('Thing (0 g)')).toBeUndefined();
+    expect(withGrams('Rice', 149.6)).toBe('Rice (150 g)');
+  });
+});
+
+describe('scaleEntry', () => {
+  it('scales every nutrient and the weight in the name', async () => {
+    const { db, repo } = fresh();
+    const id = await repo.quickAdd('2026-12-18', 'lunch', { kcal: 500, protein: 40, vitaminC: 0.02, iron: 0.004 }, 'Chicken curry (400 g)');
+    await repo.scaleEntry(id, 0.95);
+    const e = (await db.entries.get(id))!;
+    expect(e.name).toBe('Chicken curry (380 g)');
+    expect(e.nutrients.kcal).toBeCloseTo(475);
+    expect(e.nutrients.vitaminC).toBeCloseTo(0.019);
+    expect(e.nutrients.iron).toBeCloseTo(0.0038);
+  });
+  it('scales food entries by grams', async () => {
+    const { db, repo } = fresh();
+    const foodId = await repo.saveFood({ source: 'custom', favourite: false, name: 'Oats', per100g: { kcal: 380, iron: 0.004 }, servings: [] });
+    const id = await repo.logFood((await db.foods.get(foodId))!, '2026-12-18', 'breakfast', { grams: 80 });
+    await repo.scaleEntry(id, 0.5);
+    const e = (await db.entries.get(id))!;
+    expect(e.amount).toBe(40);
+    expect(e.grams).toBe(40);
+    expect(e.nutrients.kcal).toBeCloseTo(152);
+  });
+});
+
+describe('AI estimates as foods', () => {
+  it('saves per 100 g and logging the same grams gives the same numbers', async () => {
+    const { db, repo } = fresh();
+    const foodId = await repo.saveEstimatedFood('Chicken curry', 400, { kcal: 600, protein: 48, vitaminA: 0.0002 });
+    const food = (await db.foods.get(foodId))!;
+    expect(food.brand).toBe(AI_BRAND);
+    expect(food.per100g.kcal).toBeCloseTo(150);
+    expect(food.per100g.vitaminA).toBeCloseTo(0.00005);
+    const id = await repo.logFood(food, '2026-12-18', 'dinner', { grams: 400 });
+    expect((await db.entries.get(id))!.nutrients.kcal).toBeCloseTo(600);
+    // Changing the grams scales everything, vitamins included.
+    await repo.updateEntryAmount(id, 300);
+    const e = (await db.entries.get(id))!;
+    expect(e.nutrients.kcal).toBeCloseTo(450);
+    expect(e.nutrients.vitaminA).toBeCloseTo(0.00015);
+  });
+  it('updates an earlier estimate with the same name instead of duplicating it', async () => {
+    const { db, repo } = fresh();
+    const a = await repo.saveEstimatedFood('Chicken curry', 400, { kcal: 600 });
+    const b = await repo.saveEstimatedFood('chicken curry', 200, { kcal: 320 });
+    expect(b).toBe(a);
+    expect((await db.foods.get(a))!.per100g.kcal).toBeCloseTo(160);
+    expect(await db.foods.count()).toBe(1);
+  });
+  it('turns an old quick entry into a food entry', async () => {
+    const { db, repo } = fresh();
+    const id = await repo.quickAdd('2026-12-18', 'lunch', { kcal: 330, protein: 50, zinc: 0.003 }, 'Grilled chicken (220 g)');
+    const foodId = await repo.makeEntryAdjustable(id);
+    const e = (await db.entries.get(id))!;
+    expect(e).toMatchObject({ kind: 'food', refId: foodId, name: 'Grilled chicken', amount: 220, unit: 'g', grams: 220 });
+    expect(e.nutrients.kcal).toBeCloseTo(330);
+    expect((await db.foods.get(foodId!))!.per100g.kcal).toBeCloseTo(150);
+    // Without a weight in the name, one must be given.
+    const q = await repo.quickAdd('2026-12-18', 'lunch', { kcal: 200 }, 'Mystery');
+    expect(await repo.makeEntryAdjustable(q)).toBeUndefined();
+    expect(await repo.makeEntryAdjustable(q, 250)).toBeDefined();
+    expect((await db.entries.get(q))!.grams).toBe(250);
+  });
+});
+
+describe('foodPrompt', () => {
+  it('includes the name and label values, and its example parses', () => {
+    const p = foodPrompt('High protein milk', 'Arla', { kcal: 52, protein: 6, calcium: 0.16 });
+    expect(p).toContain('"High protein milk" (Arla)');
+    expect(p).toContain('kcal: 52 kcal');
+    expect(p).toContain('protein: 6 g');
+    expect(p).toContain('calcium: 160 mg');
+    expect(parseAiReply(p).items[0]!.grams).toBe(100);
+  });
+});
+
+import { matchesWords } from '../src/ui/FoodPicker';
+describe('matchesWords', () => {
+  it('matches word starts in any order', () => {
+    expect(matchesWords('Milk, semi-skimmed, pasteurised, average', 'milk semi')).toBe(true);
+    expect(matchesWords('Milk, semi-skimmed, pasteurised, average', 'semi milk')).toBe(true);
+    expect(matchesWords('Milk, semi-skimmed', 'skimmed')).toBe(true);
+    expect(matchesWords('High protein milk Arla', 'arla milk')).toBe(true);
+    expect(matchesWords('Bananas, flesh only', 'milk')).toBe(false);
+    expect(matchesWords('Anything', '')).toBe(true);
+  });
+});

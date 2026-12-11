@@ -12,6 +12,7 @@ import { goBack, replace } from '../router';
 import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
 import { parseNum } from '../ui/format';
 import { NutrientGroups, nutrientsFromText, nutrientText } from '../ui/NutrientFields';
+import { foodPrompt, parseAiReply, type AiItem } from '../data/aiImport';
 
 /** `foodId` = 'new' or an id. If date+meal are given, saving goes straight on to logging it. */
 export function FoodEditor(props: { foodId: string; date?: string; meal?: string; barcode?: string }) {
@@ -101,6 +102,8 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: 
         </div>
         <NutrientGroups values={values} onChange={set} />
         <p class="muted">Leave anything not on the label blank: blank means "unknown", not zero.</p>
+        <AiFill name={name} brand={brand} values={values} basisG={basisG}
+          onFill={(filled) => setValues((old) => ({ ...filled, ...Object.fromEntries(Object.entries(old).filter(([, v]) => v.trim() !== '')) }))} />
       </Card>
 
       <Card>
@@ -123,5 +126,62 @@ function FoodForm(props: { food?: Food; date?: string; meal?: string; barcode?: 
       <button class="btn primary block" onClick={save}>{props.date ? 'Save and continue' : 'Save food'}</button>
       {existing && <button class="btn danger block" onClick={remove}>Delete food</button>}
     </main>
+  );
+}
+
+/**
+ * "Missing vitamins? Ask an AI": copy a prompt for this food, paste the reply, and the
+ * blank boxes are filled in. Boxes you've already filled (from the label) are kept.
+ */
+function AiFill(props: { name: string; brand: string; values: Record<string, string>; basisG: number; onFill: (v: Record<string, string>) => void }) {
+  const [reply, setReply] = useState('');
+  const [msg, setMsg] = useState('');
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const known = props.basisG > 0 ? nutrientsFromText(props.values, 100 / props.basisG) : {};
+  const prompt = foodPrompt(props.name.trim() || 'this food', props.brand.trim() || undefined, known);
+
+  let parsed: AiItem | undefined;
+  let error = '';
+  if (reply.trim()) {
+    try {
+      parsed = parseAiReply(reply).items[0];
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+  // The AI's values for the amount the boxes are for (100 g, or one serving).
+  const forBasis = parsed && props.basisG > 0 ? nutrientText(parsed.nutrients, props.basisG / (parsed.grams || 100)) : {};
+  const blanks = Object.keys(forBasis).filter((k) => !(props.values[k] ?? '').trim());
+
+  return (
+    <details class="explainer">
+      <summary>Missing vitamins and minerals? Ask an AI</summary>
+      <ol class="steps">
+        <li>
+          <button class="btn small" disabled={!props.name.trim()} onClick={async () => {
+            try { await navigator.clipboard.writeText(prompt); setCopied('yes'); } catch { setCopied('failed'); }
+          }}>{copied === 'yes' ? '✓ Prompt copied' : 'Copy the prompt'}</button>
+          {!props.name.trim() && <span class="muted"> (give the food a name first)</span>}
+        </li>
+        <li>Paste it into Claude, ChatGPT or another AI chat. It already includes the name and the label values you've typed.</li>
+        <li>Paste the AI's whole reply here:</li>
+      </ol>
+      {copied === 'failed' && (
+        <textarea class="ai-text" readOnly rows={6} value={prompt} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
+      )}
+      <textarea class="ai-text" rows={4} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
+        onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setMsg(''); }} />
+      {error && <p class="warning warning">{error}</p>}
+      {parsed && (
+        <button class="btn small" disabled={blanks.length === 0} onClick={() => {
+          props.onFill(Object.fromEntries(blanks.map((k) => [k, forBasis[k]!])));
+          setMsg(`Filled ${blanks.length} blank box${blanks.length === 1 ? '' : 'es'}. Anything you'd typed was kept. Check, then save.`);
+          setReply('');
+        }}>
+          {blanks.length ? `Fill in ${blanks.length} blank box${blanks.length === 1 ? '' : 'es'}` : 'Nothing blank to fill'}
+        </button>
+      )}
+      {msg && <p class="muted">{msg}</p>}
+    </details>
   );
 }
