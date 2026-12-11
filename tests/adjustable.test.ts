@@ -129,3 +129,37 @@ describe('setEntryGrams', () => {
     expect(e.nutrients.calcium).toBeCloseTo(0.175);
   });
 });
+
+import { nutrientsFromText, nutrientText, rescaleText } from '../src/ui/NutrientFields';
+describe('rescaleText (per 100 g <-> per serving)', () => {
+  it('converts every filled box and round-trips', () => {
+    const per100 = { kcal: '400', protein: '80', calcium: '500', vitaminD: '' };
+    const scoop = rescaleText(per100, 0.3);
+    expect(scoop).toEqual({ kcal: '120', protein: '24', calcium: '150' });
+    expect(rescaleText(scoop, 100 / 30)).toEqual({ kcal: '400', protein: '80', calcium: '500' });
+    // Stored the same either way (save divides by the basis).
+    const a = nutrientsFromText(per100);
+    const b = nutrientsFromText(scoop, 100 / 30);
+    for (const k of ['kcal', 'protein', 'calcium'] as const) expect(b[k]).toBeCloseTo(a[k]!);
+  });
+  it('round-trips awkward numbers closely', () => {
+    const bar = { kcal: '220', protein: '20', fat: '7.5' };
+    const per100 = rescaleText(bar, 100 / 60);
+    expect(per100.kcal).toBe('366.7');
+    const back = rescaleText(per100, 60 / 100);
+    expect(Number(back.kcal)).toBeCloseTo(220, 1);
+    expect(Number(back.fat)).toBeCloseTo(7.5, 2);
+  });
+  it('stores vitamins and minerals typed per serving in the right units per 100 g', () => {
+    // A 30 g scoop label: 12 mg vitamin C, 1.5 µg vitamin B12, 4.2 mg iron.
+    const scoop = { kcal: '120', vitaminC: '12', vitaminB12: '1.5', iron: '4.2' };
+    const stored = nutrientsFromText(scoop, 100 / 30);
+    // Storage is grams per 100 g.
+    expect(stored.vitaminC!).toBeCloseTo(0.04, 10); // 40 mg
+    expect(stored.vitaminB12!).toBeCloseTo(0.000005, 12); // 5 µg
+    expect(stored.iron!).toBeCloseTo(0.014, 10); // 14 mg
+    // Shown per 100 g it reads 40 mg / 5 µg / 14 mg, and per scoop it reads the label again.
+    expect(rescaleText(scoop, 100 / 30)).toEqual({ kcal: '400', vitaminC: '40', vitaminB12: '5', iron: '14' });
+    expect(nutrientText(stored, 0.3)).toEqual({ kcal: '120', vitaminC: '12', vitaminB12: '1.5', iron: '4.2' });
+  });
+});

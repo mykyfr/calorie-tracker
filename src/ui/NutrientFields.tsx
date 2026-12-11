@@ -36,6 +36,14 @@ export function nutrientsFromText(values: NutrientText, scale = 1): Nutrients {
   return out;
 }
 
+/**
+ * The same food's values for a different amount: every filled-in box multiplied by
+ * `factor` (e.g. per 100 g -> per 30 g scoop is 0.3). Blank boxes stay blank.
+ */
+export function rescaleText(values: NutrientText, factor: number): NutrientText {
+  return nutrientText(nutrientsFromText(values), factor);
+}
+
 export function NutrientGroups(props: { values: NutrientText; onChange: (id: NutrientId, v: string) => void }) {
   return (
     <>

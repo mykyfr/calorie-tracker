@@ -249,3 +249,4 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .create-new { margin: 8px 0 0; text-align: left; font-weight: 500; padding-left: 4px; }
 .unit-btn { background: var(--card-2); border: 0; border-radius: 8px; padding: 6px 8px; color: var(--accent); font-size: 0.85rem;
   cursor: pointer; white-space: nowrap; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; }
+.check-box { background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 10px 0 4px; font-size: 0.88rem; line-height: 1.5; }

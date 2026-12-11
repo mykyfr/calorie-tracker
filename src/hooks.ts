@@ -10,16 +10,24 @@ import { logicalDate, type ISODate } from './core/dates';
  * Returns `initial` until the first result arrives.
  */
 export function useLive<T>(query: () => Promise<T> | T, deps: unknown[], initial: T): T {
-  const [value, setValue] = useState<T>(initial);
+  // The result is stored with the inputs it was read for. When the inputs change (for
+  // example opening a different food), the old result is never handed back for the new
+  // inputs: `initial` is returned until the new query answers. Without this, a screen
+  // could briefly receive the previous item and build its form from the wrong data.
+  const [state, setState] = useState<{ deps: unknown[]; value: T }>(() => ({ deps, value: initial }));
   useEffect(() => {
     const sub = liveQuery(query).subscribe({
-      next: (v) => setValue(() => v),
+      next: (v) => setState({ deps, value: v }),
       error: (e) => console.error('Live query failed', e),
     });
     return () => sub.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
-  return value;
+  return sameDeps(state.deps, deps) ? state.value : initial;
+}
+
+function sameDeps(a: unknown[], b: unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 }
 
 /** Settings (undefined while loading). */
