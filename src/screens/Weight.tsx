@@ -1,7 +1,7 @@
 /**
  * Weigh-ins: enter today's weight, see the smoothed trend (chart and numbers), and the history.
  */
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { addDays, daysBetween, formatShortUK, type ISODate } from '../core/dates';
 import { goalEta } from '../core/goals';
 import type { TrendPoint } from '../core/trend';
@@ -25,6 +25,8 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
   const trend = computeTrend(all);
   const todays = all.find((w) => w.date === today);
   const [editing, setEditing] = useState<ISODate | undefined>(undefined);
+  /** A day picked from the history list (or the date box), edited right there. */
+  const [picked, setPicked] = useState<ISODate | undefined>(undefined);
   const [range, setRange] = useState<RangeDays>('30');
   const [showAll, setShowAll] = useState(false);
   const rangeStart = addDays(today, -(Number(range) - 1));
@@ -98,26 +100,29 @@ export function Weight(props: { today: ISODate; settings: Settings }) {
         </p>
       </Explainer>
 
-      {editing && editing !== today && (
-        <WeighInForm date={editing} unit={unit} initialKg={all.find((w) => w.date === editing)?.kg}
-          expectedKg={trendOn(trend, addDays(editing, -1)) ?? trend.find((p) => p.date > editing)?.trend}
-          onDone={() => setEditing(undefined)} title={`Weigh-in ${formatShortUK(editing)}`} allowDelete />
-      )}
-
       <Card>
         <h2>History</h2>
         {trend.length === 0 && <p class="muted">No weigh-ins yet.</p>}
-        <AddPastWeighIn today={today} onPick={setEditing} />
+        <AddPastWeighIn today={today} onPick={setPicked} />
+        {/* Opens here, next to the list, so it's in view when a day is tapped. */}
+        {picked && (
+          <WeighInForm key={picked} date={picked} unit={unit} initialKg={all.find((w) => w.date === picked)?.kg}
+            expectedKg={trendOn(trend, addDays(picked, -1)) ?? trend.find((p) => p.date > picked)?.trend}
+            isToday={picked === today}
+            onDone={() => setPicked(undefined)} title={`Weigh-in ${formatShortUK(picked)}`} allowDelete inline />
+        )}
+        {trend.length > 0 && <p class="muted small-note">Tap a day to change or delete it.</p>}
         <table class="weigh-table">
           <thead>
-            <tr><th>Date</th><th class="num">Scale</th><th class="num">Trend</th></tr>
+            <tr><th>Date</th><th class="num">Scale</th><th class="num">Trend</th><th aria-hidden="true"></th></tr>
           </thead>
           <tbody>
             {[...trend].reverse().slice(0, showAll ? undefined : 14).map((p) => (
-              <tr onClick={() => setEditing(p.date)}>
+              <tr onClick={() => setPicked(p.date)} class={p.date === picked ? 'on' : undefined}>
                 <td>{formatShortUK(p.date)}</td>
                 <td class="num">{formatWeight(p.raw, unit)}</td>
                 <td class="num muted">{formatWeight(p.trend, unit)}</td>
+                <td class="row-go" aria-hidden="true">›</td>
               </tr>
             ))}
           </tbody>
@@ -139,10 +144,16 @@ function WeighInForm(props: {
   /** The trend weight around this date, to catch typos like 36.5 for 63.5. */
   expectedKg?: number;
   isToday?: boolean;
+  /** Shown inside the history list: framed, and scrolled into view when it opens. */
+  inline?: boolean;
   onDone: () => void;
 }) {
   const [kg, setKg] = useState(NaN);
   const [error, setError] = useState('');
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (props.inline) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
   async function save(e: Event) {
     e.preventDefault();
     const exp = props.expectedKg;
@@ -162,18 +173,22 @@ function WeighInForm(props: {
     }
   }
   return (
-    <form class="card" onSubmit={save}>
+    <form class={props.inline ? 'card inset-form' : 'card'} onSubmit={save} ref={ref}>
       <h2>{props.title}</h2>
       <WeightField key={props.date + props.unit} label="Weight" unit={props.unit} initialKg={props.initialKg} onChange={setKg} />
       {error && <p class="warning danger">{error}</p>}
       <div class="btn-row">
         <button class="btn primary" type="submit" disabled={!(kg > 20)}>Save</button>
         {props.allowDelete && props.initialKg !== undefined && (
-          <button class="btn danger" type="button" onClick={async () => { await repo.deleteWeighIn(props.date); props.onDone(); }}>
+          <button class="btn danger" type="button" onClick={async () => {
+            if (!confirm(`Delete the weigh-in for ${formatShortUK(props.date)}?`)) return;
+            await repo.deleteWeighIn(props.date);
+            props.onDone();
+          }}>
             Delete
           </button>
         )}
-        {props.initialKg !== undefined && <button class="btn ghost" type="button" onClick={props.onDone}>Cancel</button>}
+        {(props.initialKg !== undefined || props.inline) && <button class="btn ghost" type="button" onClick={props.onDone}>Cancel</button>}
       </div>
     </form>
   );
