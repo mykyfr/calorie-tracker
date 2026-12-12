@@ -41,8 +41,9 @@ export function Nutrition(props: { date: ISODate; settings: Settings }) {
           means met, amber nearly, red well short (or over a limit).
         </p>
         <p>
-          Totals only include items whose data lists that nutrient. "3/5" means 3 of the day's 5 items had a value, so
-          the real total may be higher. One day doesn't say much: the weekly view is more useful.
+          Totals only include items whose data lists that nutrient. "3/5" means 3 of the day's 5 items had a value. The
+          others still contain some, so the real total is higher: "≥40%" means at least 40%, and it isn't marked red.
+          The 7-day view estimates the missing part, and one day doesn't say much anyway.
         </p>
       </Explainer>
       {GROUPS.map(([group, title]) => {
@@ -63,12 +64,15 @@ export function Nutrition(props: { date: ISODate; settings: Settings }) {
                   const t = (targets as Record<string, { amount: number } | undefined>)[n.id];
                   const pct = t ? (toDisplay(n.id, sum) / t.amount) * 100 : undefined;
                   const isLimit = (t as { kind?: string } | undefined)?.kind === 'max';
-                  const cls = pct === undefined ? '' : isLimit ? (pct > 100 ? 'bad' : '') : pct >= 100 ? 'good' : pct >= 66.7 ? 'warn' : 'bad';
+                  // Some items didn't list it: the total is a minimum, so only judge what that can show
+                  // (met already, or over a limit already). Missing isn't zero.
+                  const partial = count < total;
+                  const cls = pct === undefined ? '' : isLimit ? (pct > 100 ? 'bad' : '') : pct >= 100 ? 'good' : partial ? 'partial' : pct >= 66.7 ? 'warn' : 'bad';
                   return (
                     <tr>
                       <td>{nutrientName(n.id)}</td>
                       <td class="num">{count ? fmtNutrient(n.id, sum) : '–'}</td>
-                      <td class={`num pct ${cls}`}>{pct !== undefined && count ? `${Math.round(pct)}%` : ''}</td>
+                      <td class={`num pct ${cls}`}>{pct !== undefined && count ? `${partial && !(pct >= 100) ? '≥' : ''}${Math.round(pct)}%` : ''}</td>
                       <td class="num muted">{count < total ? `${count}/${total}` : ''}</td>
                     </tr>
                   );

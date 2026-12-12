@@ -95,6 +95,9 @@ Reference Nutrient Intakes (COMA 1991), SACN advice for vitamin D and fibre, and
 saturated fat and alcohol. Thiamin and niacin scale with the calories you eat and B6 with your protein.
 It lists what to focus on, how many days each target was met, which foods supplied it, and good sources.
 A nutrient is only judged when the foods you logged cover at least half your calories with data for it.
+Food that doesn't list a nutrient isn't counted as zero: that share of your calories is filled in at the same
+rate per calorie as the food that did list it (shown with "~" or "about"), and anything the listed food alone
+already meets counts as met. The one-day nutrition screen shows partial totals as minimums ("≥40%").
 
 ## Where things are
 

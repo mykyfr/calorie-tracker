@@ -45,16 +45,18 @@ describe('nutrient report', () => {
 
   it('averages complete days only', () => {
     expect(r.days).toHaveLength(3);
-    expect(line('vitaminC').average).toBeCloseTo((20 + 30 + 20 + 0 + 20 + 30) / 3, 6); // (50+20+50)/3 = 40
-    expect(line('vitaminC').daysMet).toBe(2); // 40 mg target met on the two orange days
+    expect(line('vitaminC').recorded).toBeCloseTo((20 + 30 + 20 + 0 + 20 + 30) / 3, 6); // (50+20+50)/3 = 40
   });
   it('works out data coverage by calories and refuses to judge with too little', () => {
     expect(line('vitaminC').coverage).toBeCloseTo(500 / 2900, 6);
-    expect(line('vitaminC').status).toBe('unknown');
+    // Too little data to call it low, but the recorded 40 mg alone already meets the 40 mg target.
+    expect(line('vitaminC').status).toBe('ok');
+    expect(line('iron').status).toBe('unknown'); // 300 of 2,900 kcal listed iron, and that's short
     expect(r.focus.map((l) => l.id)).not.toContain('vitaminC');
   });
   it('flags limits that are exceeded on average', () => {
-    expect(line('salt').average).toBe(8);
+    expect(line('salt').recorded).toBe(8); // the orange listed no salt: a little is estimated on top
+    expect(line('salt').average).toBeCloseTo(8 + (2 / 3) * 100 * (24 / 2700), 6);
     expect(line('salt').status).toBe('over');
     expect(r.over[0]!.id).toBe('salt');
   });
@@ -74,6 +76,48 @@ describe('nutrient report', () => {
       ['zinc', 'under'], // 9 / 9.5
     ]);
     expect(g.lines.find((l) => l.id === 'vitaminC')!.status).toBe('ok');
+  });
+  it('does not count food without data as zero: it fills it in at the same rate per calorie', () => {
+    // 2,000 kcal of food listing iron (7 mg) + a 500 kcal shake listing nothing, every day.
+    const mk = (i: number): ReportDay => ({
+      date: `2026-12-1${i}`,
+      complete: true,
+      entries: [
+        { name: 'Meals', nutrients: { kcal: 2000, iron: 0.007, vitaminC: 0.05, salt: 5 } },
+        { name: 'Shake', nutrients: { kcal: 500, protein: 40 } },
+      ],
+    });
+    const g = nutrientReport([1, 2, 3].map(mk), targets);
+    const iron = g.lines.find((l) => l.id === 'iron')!;
+    expect(iron.coverage).toBeCloseTo(0.8, 6);
+    expect(iron.recorded).toBeCloseTo(7, 6); // 80% of the 8.7 mg target on recorded data alone...
+    expect(iron.average).toBeCloseTo(8.75, 6); // ...but 7 mg per 2,000 kcal across 2,500 kcal is 8.75
+    expect(iron.estimated).toBe(true);
+    expect(iron.status).toBe('ok');
+    expect(iron.daysMet).toBe(3);
+    expect(g.focus.map((l) => l.id)).not.toContain('iron');
+    // Met from listed food alone: met, however little data.
+    expect(g.lines.find((l) => l.id === 'vitaminC')!.status).toBe('ok');
+    // Limits: 5 g recorded, ~6.25 g estimated, over the 6 g limit.
+    const salt = g.lines.find((l) => l.id === 'salt')!;
+    expect(salt.average).toBeCloseTo(6.25, 6);
+    expect(salt.status).toBe('over');
+  });
+  it('counts something as met when the recorded amount alone meets it, even with little data', () => {
+    const g = nutrientReport([{ date: '2026-12-11', complete: true, entries: [
+      { name: 'Orange juice', nutrients: { kcal: 100, vitaminC: 0.08 } },
+      { name: 'Pizza', nutrients: { kcal: 1900 } },
+    ] }], targets);
+    const c = g.lines.find((l) => l.id === 'vitaminC')!;
+    expect(c.coverage).toBeCloseTo(0.05, 6);
+    expect(c.status).toBe('ok');
+    // Iron: no data at all: unknown, not low.
+    expect(g.lines.find((l) => l.id === 'iron')!.status).toBe('unknown');
+  });
+  it('with full data the estimate is just the recorded amount', () => {
+    const g = nutrientReport([{ date: '2026-12-11', complete: true, entries: [{ name: 'Food', nutrients: { kcal: 2000, iron: 0.004 } }] }], targets);
+    const iron = g.lines.find((l) => l.id === 'iron')!;
+    expect([iron.average, iron.recorded, iron.estimated, iron.status]).toEqual([4, 4, false, 'low']);
   });
   it('falls back to logged days if none are complete', () => {
     const r2 = nutrientReport([day('2026-12-14', false, true)], targets);

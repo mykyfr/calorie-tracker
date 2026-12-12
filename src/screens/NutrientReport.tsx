@@ -70,6 +70,9 @@ export function nutrientName(id: NutrientLine['id']): string {
   return label[0]!.toUpperCase() + label.slice(1);
 }
 
+/** "85%", or "~85%" when part of it is estimated. */
+const pct = (l: NutrientLine) => `${l.estimated ? '~' : ''}${Math.round(l.ratio * 100)}%`;
+
 /** Below this share of calories with data, a nutrient is listed under "no data yet" instead of getting a row. */
 const NO_DATA = 0.05;
 
@@ -97,19 +100,27 @@ function Row(props: { line: NutrientLine }) {
         <span class="nrow-name">{nutrientName(line.id)}</span>
         <NutrientBar line={line} />
         <span class={`nrow-status ${s.cls}`}>
-          {line.status === 'unknown' ? 'too little data' : <>{Math.round(line.ratio * 100)}% <span aria-hidden="true">{s.icon}</span></>}
+          {line.status === 'unknown' ? 'too little data' : <>{pct(line)} <span aria-hidden="true">{s.icon}</span></>}
           <span class="sr-only"> {s.text}</span>
         </span>
       </summary>
       <div class="nrow-body">
         <p>
-          <strong>{s.text}.</strong> Average {fmt(line.average)} {def.displayUnit} a day. {isMax ? 'Limit' : 'Target'}{' '}
-          {fmt(line.target.amount)} {def.displayUnit}: {line.target.basis}.
+          <strong>{s.text}.</strong> {line.estimated && line.status !== 'unknown' ? 'About' : 'Average'} {fmt(line.status === 'unknown' ? line.recorded : line.average)}{' '}
+          {def.displayUnit} a day. {isMax ? 'Limit' : 'Target'} {fmt(line.target.amount)} {def.displayUnit}: {line.target.basis}.
         </p>
-        <p class="muted">
-          {isMax ? 'Under the limit' : 'Met'} on {line.daysMet} of {line.days} day{line.days === 1 ? '' : 's'}.
-          {line.coverage < 0.95 && ` Data for ${Math.round(line.coverage * 100)}% of what you ate${isMax ? '' : ', so the real figure is probably higher'}.`}
-        </p>
+        {line.estimated && (
+          <p class="muted">
+            {Math.round(line.coverage * 100)}% of what you ate (by calories) listed it, giving {fmt(line.recorded)}{' '}
+            {def.displayUnit} a day for certain.{' '}
+            {line.status === 'unknown'
+              ? 'That is too little to judge: the rest could have plenty or none.'
+              : 'The rest is estimated at the same rate per calorie, because food with nothing listed still has some.'}
+          </p>
+        )}
+        {line.status !== 'unknown' && (
+          <p class="muted">{isMax ? 'Under the limit' : 'Met'} on {line.daysMet} of {line.days} day{line.days === 1 ? '' : 's'}{line.estimated ? ' (estimated)' : ''}.</p>
+        )}
         {line.sources.length > 0 && (
           <p class="muted">From: {line.sources.map((x) => `${x.name} ${Math.round(x.share * 100)}%`).join(', ')}.</p>
         )}
@@ -153,7 +164,7 @@ export function NutrientReport(props: { today: ISODate; settings: Settings }) {
               <div class="focus-item">
                 <strong>{nutrientName(l.id)}</strong>{' '}
                 <span class="muted">
-                  {Math.round(l.ratio * 100)}% of target ({fmt(l.average)} of {fmt(l.target.amount)} {NUTRIENT_BY_ID[l.id].displayUnit})
+                  {pct(l)} of target ({l.estimated ? 'about ' : ''}{fmt(l.average)} of {fmt(l.target.amount)} {NUTRIENT_BY_ID[l.id].displayUnit})
                 </span>
                 {FOOD_SOURCES[l.id] && <p class="muted">Try: {FOOD_SOURCES[l.id]}.</p>}
               </div>
@@ -161,7 +172,7 @@ export function NutrientReport(props: { today: ISODate; settings: Settings }) {
             {r.over.map((l) => (
               <div class="focus-item">
                 <strong>{nutrientName(l.id)}</strong>{' '}
-                <span class="muted">{Math.round(l.ratio * 100)}% of the daily limit</span>
+                <span class="muted">{pct(l)} of the daily limit</span>
                 {FOOD_SOURCES[l.id] && <p class="muted">Usually from {FOOD_SOURCES[l.id]}.</p>}
               </div>
             ))}
@@ -207,6 +218,18 @@ export function NutrientReport(props: { today: ISODate; settings: Settings }) {
               The bar runs to 150%, with a line at 100%. For salt, saturated fat, caffeine and alcohol it shows how close you
               are to the daily limit. More isn't always better: very high intakes, usually from supplements, can be harmful.
             </p>
+            <p>
+              <strong>Foods without vitamin data.</strong> Plenty of foods only list calories and macros (most labels, quick
+              entries, foods you left blank). Those still contain vitamins, so they aren't counted as zero: that share of
+              your food is estimated at the same rate per calorie as the food that did list it, and shown as "~" or
+              "about". Anything already met from the listed food alone counts as met. If less than half of what you ate
+              listed a nutrient, it says "too little data" instead of guessing.
+            </p>
+            <p>
+              The estimate is weaker when the unlisted food is very different from the rest (say a big protein shake on
+              mostly fruit-and-veg days). Foods from the UK food database list nearly everything, and "Ask an AI" on a food
+              can fill in its vitamins.
+            </p>
             <p>Taking a supplement? Add it as a food (e.g. "Multivitamin", 1 tablet) with the label's amounts, and log it.</p>
           </Explainer>
         </>
@@ -229,7 +252,7 @@ export function NutrientSummaryCard(props: { today: ISODate; settings: Settings 
           <span class="nrow-name">{nutrientName(l.id)}</span>
           <NutrientBar line={l} />
           <span class={`nrow-status ${STATUS_TEXT[l.status].cls}`}>
-            {Math.round(l.ratio * 100)}% <span aria-hidden="true">{STATUS_TEXT[l.status].icon}</span>
+            {pct(l)} <span aria-hidden="true">{STATUS_TEXT[l.status].icon}</span>
             <span class="sr-only"> {STATUS_TEXT[l.status].text}</span>
           </span>
         </div>
