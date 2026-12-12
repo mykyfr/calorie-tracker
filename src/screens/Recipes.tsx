@@ -9,7 +9,7 @@ import { db } from '../data/db';
 import { gramsFromName, repo, withGrams } from '../data/repo';
 import type { Food, Recipe, SavedMeal, SavedMealItem } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, navigate } from '../router';
+import { goBack, navigate, useChanged, useLeaveGuard } from '../router';
 import { Card, Header, NumField, TextField } from '../ui/components';
 import { FoodPicker } from '../ui/FoodPicker';
 import { NewFoodInline } from './FoodEditor';
@@ -63,6 +63,8 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
   const portions = parseNum(servings);
   const rawWeight = rows.reduce((s, r) => s + (parseNum(r.grams) || 0), 0);
   const cookedG = parseNum(cooked);
+  const release = useLeaveGuard(useChanged({ name, servings, cooked, rows }),
+    recipe ? 'Leave without saving? Your changes to this recipe will be lost.' : 'Leave without saving? This new recipe will be lost.');
 
   if (creating !== undefined) {
     return <NewFoodInline initialName={creating} onCancel={() => setCreating(undefined)}
@@ -95,6 +97,7 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
       cookedWeightG: cookedG > 0 ? cookedG : undefined,
       ingredients,
     });
+    release();
     goBack('more', 'recipes');
   }
 
@@ -150,6 +153,7 @@ function RecipeForm({ recipe }: { recipe?: Recipe }) {
         <button class="btn danger block" onClick={async () => {
           if (!confirm(`Delete "${recipe.name}"? Past diary entries keep their numbers.`)) return;
           await repo.deleteRecipe(recipe.id!);
+          release();
           goBack('more', 'recipes');
         }}>Delete recipe</button>
       )}
@@ -250,6 +254,8 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
     setPicking(false);
     setCreating(undefined);
   };
+  const release = useLeaveGuard(useChanged({ name, rows }),
+    meal ? 'Leave without saving? Your changes to this meal will be lost.' : 'Leave without saving? This new meal will be lost.');
 
   if (creating !== undefined) {
     return <NewFoodInline initialName={creating} barcode={barcode} onCancel={() => setCreating(undefined)}
@@ -276,6 +282,7 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
       if (!n) return;
     }
     await repo.saveMeal(asCopy || !meal ? { name: n, items } : { ...meal, name: n, items });
+    release();
     goBack('more', 'meals');
   }
 
@@ -373,6 +380,7 @@ function SavedMealForm({ meal }: { meal?: SavedMeal }) {
         <button class="btn danger block" onClick={async () => {
           if (!confirm(`Delete saved meal "${meal.name}"? Past diary entries stay.`)) return;
           await repo.deleteSavedMeal(meal.id!);
+          release();
           goBack('more', 'meals');
         }}>Delete meal</button>
       )}

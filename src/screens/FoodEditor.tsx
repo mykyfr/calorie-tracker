@@ -3,12 +3,13 @@
  * per serving (they're converted to per-100 g for storage).
  */
 import { useState } from 'preact/hooks';
-import { type NutrientId } from '../core/nutrients';
+import { NUTRIENT_BY_ID, type NutrientId } from '../core/nutrients';
+import { formatShortUK } from '../core/dates';
 import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { Food, ServingSize } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, replace } from '../router';
+import { goBack, replace, useChanged, useLeaveGuard } from '../router';
 import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
 import { kcal, parseNum } from '../ui/format';
 import { NutrientGroups, nutrientsFromText, nutrientText, rescaleText, type NutrientText } from '../ui/NutrientFields';
@@ -56,6 +57,23 @@ function FoodForm(props: {
   );
   const [error, setError] = useState('');
   const [switchMsg, setSwitchMsg] = useState('');
+  // The numbers before the last Clear / AI replace, so it can be undone.
+  const [undo, setUndo] = useState<{ msg: string; values: NutrientText } | undefined>(undefined);
+  // Diary entries that used this food, which can follow the edit.
+  const uses = useLive(async () => (existing?.id !== undefined ? repo.loggedUses(existing.id) : undefined), [existing?.id], undefined);
+  const [updateLogged, setUpdateLogged] = useState(true);
+
+  const dirty = useChanged({ name, brand, barcode, servingName, servingG, servings, basis, values });
+  const release = useLeaveGuard(dirty, existing
+    ? 'Leave without saving? Your changes to this food will be lost.'
+    : 'Leave without saving? This new food will be lost.');
+
+  /** Replaces the numbers, keeping the old ones for Undo. */
+  function changeAll(next: NutrientText, msg: string) {
+    setUndo({ msg, values });
+    setValues(next);
+  }
+  const isMicro = (id: string) => ['vitamin', 'mineral'].includes(NUTRIENT_BY_ID[id as NutrientId]?.group ?? '');
 
   const set = (id: string, v: string) => setValues((old) => ({ ...old, [id]: v }));
   const sg = parseNum(servingG);
@@ -98,6 +116,7 @@ function FoodForm(props: {
     const cleanServings: ServingSize[] = sg > 0
       ? [{ label: sName, grams: sg }, ...extra.filter((s) => s.label !== sName)]
       : extra;
+    release();
     const id = await repo.saveFood({
       ...(existing ?? { source: 'custom' as const, favourite: false }),
       name: name.trim(),
@@ -107,6 +126,8 @@ function FoodForm(props: {
       servings: cleanServings,
       labelBasisG: basis === 'serving' ? sg : undefined,
     });
+    // Past diary entries (and logged recipes) using this food get the new numbers.
+    if (existing && uses && uses.count > 0 && updateLogged) await repo.updateLoggedFromFood(id, existing.per100g);
     if (props.onSaved) props.onSaved(id);
     else if (props.date && props.meal) replace('log', props.date, props.meal, id);
     else goBack('more', 'foods');
@@ -115,6 +136,7 @@ function FoodForm(props: {
   async function remove() {
     if (!existing?.id) return;
     if (!confirm(`Delete "${existing.name}"? Past diary entries keep their numbers.`)) return;
+    release();
     await repo.deleteFood(existing.id);
     goBack('more', 'foods');
   }
@@ -126,7 +148,10 @@ function FoodForm(props: {
   return (
     <main class="page">
       {props.onCancel ? (
-        <Header title="New food" action={<button class="link" onClick={props.onCancel}>Cancel</button>} />
+        <Header title="New food" action={<button class="link" onClick={() => {
+          if (dirty && !confirm('Discard this new food?')) return;
+          props.onCancel!();
+        }}>Cancel</button>} />
       ) : (
         <Header title={existing ? 'Edit food' : 'New food'} back />
       )}
@@ -168,6 +193,19 @@ function FoodForm(props: {
             same.
           </p>
         </div>
+        <div class="btn-row clear-row">
+          <button class="btn small" disabled={!Object.values(values).some((v) => v.trim())}
+            onClick={() => changeAll({}, 'Cleared every number.')}>Clear all numbers</button>
+          <button class="btn small" disabled={!Object.entries(values).some(([k, v]) => isMicro(k) && v.trim())}
+            onClick={() => changeAll(Object.fromEntries(Object.entries(values).filter(([k]) => !isMicro(k))), 'Cleared the vitamins and minerals.')}>
+            Clear vitamins and minerals
+          </button>
+        </div>
+        {undo && (
+          <p class="undo-line">
+            {undo.msg} <button class="link" onClick={() => { setValues(undo.values); setUndo(undefined); }}>Undo</button>
+          </p>
+        )}
         {field('kcal', 'Energy', 'kcal')}
         <div class="three-col">
           {field('protein', 'Protein', 'g')}
@@ -183,7 +221,8 @@ function FoodForm(props: {
         )}
         <p class="muted">Leave anything not on the label blank: blank means "unknown", not zero.</p>
         <AiFill name={name} brand={brand} values={values} basisG={basisG}
-          onFill={(filled) => setValues((old) => ({ ...filled, ...Object.fromEntries(Object.entries(old).filter(([, v]) => v.trim() !== '')) }))} />
+          onFill={(filled) => setValues((old) => ({ ...filled, ...Object.fromEntries(Object.entries(old).filter(([, v]) => v.trim() !== '')) }))}
+          onReplace={(all, n) => changeAll({ ...values, ...all }, `Replaced ${n} box${n === 1 ? '' : 'es'} with the AI's numbers.`)} />
       </Card>
 
       <Card>
@@ -202,6 +241,20 @@ function FoodForm(props: {
         <button class="btn small" onClick={() => setServings([...servings, { label: '', grams: '' }])}>+ Add serving size</button>
       </Card>
 
+      {existing && uses && uses.count > 0 && (
+        <>
+          <label class="check">
+            <input type="checkbox" checked={updateLogged} onChange={() => setUpdateLogged(!updateLogged)} />
+            Also update the {uses.count === 1 ? 'time' : `${uses.count} times`} you've logged it
+            {uses.first ? ` (since ${formatShortUK(uses.first)})` : ''}
+          </label>
+          <p class="muted small-note">
+            {updateLogged
+              ? 'Past days get the corrected calories, macros, vitamins and minerals, recipes you logged with it included.'
+              : "Past days keep the numbers they were logged with. Untick only if the food really was different back then."}
+          </p>
+        </>
+      )}
       {error && <p class="warning danger">{error}</p>}
       <button class="btn primary block" onClick={save}>{props.onSaved ? 'Save and add it' : props.date ? 'Save and continue' : 'Save food'}</button>
       {existing && <button class="btn danger block" onClick={remove}>Delete food</button>}
@@ -213,7 +266,12 @@ function FoodForm(props: {
  * "Missing vitamins? Ask an AI": copy a prompt for this food, paste the reply, and the
  * blank boxes are filled in. Boxes you've already filled (from the label) are kept.
  */
-function AiFill(props: { name: string; brand: string; values: Record<string, string>; basisG: number; onFill: (v: Record<string, string>) => void }) {
+function AiFill(props: {
+  name: string; brand: string; values: Record<string, string>; basisG: number;
+  onFill: (v: Record<string, string>) => void;
+  /** Overwrite every box the AI gave a number for (with Undo). */
+  onReplace: (v: Record<string, string>, count: number) => void;
+}) {
   const [reply, setReply] = useState('');
   const [msg, setMsg] = useState('');
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
@@ -261,6 +319,17 @@ function AiFill(props: { name: string; brand: string; values: Record<string, str
           {blanks.length ? `Fill in ${blanks.length} blank box${blanks.length === 1 ? '' : 'es'}` : 'Nothing blank to fill'}
         </button>
       )}
+      {parsed && Object.keys(forBasis).length > 0 && (
+        <button class="btn small" onClick={() => {
+          const n = Object.keys(forBasis).length;
+          props.onReplace(forBasis, n);
+          setMsg('');
+          setReply('');
+        }}>
+          Replace all {Object.keys(forBasis).length} with the AI's numbers
+        </button>
+      )}
+      {parsed && <p class="muted small-note">"Fill in" keeps what you've typed. "Replace all" overwrites it (you can undo).</p>}
       {msg && <p class="muted">{msg}</p>}
     </details>
   );

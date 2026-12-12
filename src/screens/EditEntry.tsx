@@ -8,7 +8,7 @@ import { db } from '../data/db';
 import { gramsFromName, repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, navigate, replace } from '../router';
+import { goBack, navigate, replace, useChanged, useLeaveGuard } from '../router';
 import type { ISODate } from '../core/dates';
 import { scaleNutrients } from '../core/nutrients';
 import { NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
@@ -45,6 +45,8 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
   const fresh = food && entry.grams !== undefined ? scaleNutrients(food.per100g, entry.grams) : undefined;
   const differs = fresh !== undefined && JSON.stringify(round(fresh)) !== JSON.stringify(round(n));
   const opt = (s: string) => (Number.isFinite(parseNum(s)) ? parseNum(s) : undefined);
+  const release = useLeaveGuard(useChanged({ amount, gramsText, meal, name, cal, p, c, f, more }),
+    'Leave without saving? Your changes to this entry will be lost.');
 
   async function save() {
     if (isQuick) {
@@ -61,11 +63,14 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
       } else if (a > 0 && a !== entry.amount) await repo.updateEntryAmount(entry.id!, a);
       if (meal !== entry.meal) await repo.updateEntry(entry.id!, { meal });
     }
+    release();
     goBack('today', entry.date);
   }
 
   async function remove() {
+    if (!confirm(`Delete "${entry.name}" (${kcal(entry.nutrients.kcal)} kcal) from this day?`)) return;
     await repo.deleteEntry(entry.id!);
+    release();
     goBack('today', entry.date);
   }
 

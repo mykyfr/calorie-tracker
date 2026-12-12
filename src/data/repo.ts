@@ -334,6 +334,74 @@ export class Repo extends CoreRepo {
     });
   }
 
+  // Keeping logged days in step with a food you edit
+
+  /** How many diary entries use this food (directly, or in a logged recipe), and since when. */
+  async loggedUses(foodId: number): Promise<{ count: number; first?: ISODate }> {
+    const direct = await this.db.entries.where('refId').equals(foodId).filter((e) => e.kind === 'food').toArray();
+    const recipeIds = (await this.db.recipes.filter((r) => r.ingredients.some((i) => i.foodId === foodId)).toArray()).map((r) => r.id!);
+    const inRecipes = recipeIds.length
+      ? await this.db.entries.where('refId').anyOf(recipeIds).filter((e) => e.kind === 'recipe').toArray()
+      : [];
+    const all = [...direct, ...inRecipes];
+    const first = all.reduce<ISODate | undefined>((m, e) => (m === undefined || e.date < m ? e.date : m), undefined);
+    return { count: all.length, first };
+  }
+
+  /**
+   * After a food is edited: brings every diary entry that used it up to date (and the copies
+   * kept in saved meals). Entries logged by serving follow a changed serving weight ("1 scoop"
+   * stays 1 scoop). Logged recipes change only by this food's part, using the numbers it had
+   * before (`before`), so other changes to the recipe don't rewrite past days.
+   * Returns how many diary entries changed.
+   */
+  async updateLoggedFromFood(foodId: number, before: Nutrients): Promise<number> {
+    const food = await this.db.foods.get(foodId);
+    if (!food) return 0;
+    let changed = 0;
+    await this.db.transaction('rw', [this.db.entries, this.db.recipes, this.db.savedMeals], async () => {
+      const direct = await this.db.entries.where('refId').equals(foodId).filter((e) => e.kind === 'food').toArray();
+      for (const e of direct) {
+        if (e.grams === undefined) continue;
+        const serving = e.unit === 'serving' && e.servingLabel ? food.servings.find((s) => s.label === e.servingLabel) : undefined;
+        const grams = serving ? serving.grams * e.amount : e.grams;
+        await this.db.entries.update(e.id!, {
+          grams,
+          name: food.brand ? `${food.name} (${food.brand})` : food.name,
+          nutrients: scaleNutrients(food.per100g, grams),
+        });
+        changed++;
+      }
+      const recipes = await this.db.recipes.filter((r) => r.ingredients.some((i) => i.foodId === foodId)).toArray();
+      for (const r of recipes) {
+        const grams = r.ingredients.filter((i) => i.foodId === foodId).reduce((s, i) => s + i.grams, 0);
+        const entries = await this.db.entries.where('refId').equals(r.id!).filter((e) => e.kind === 'recipe').toArray();
+        for (const e of entries) {
+          const share = e.unit === 'portion' ? e.amount / r.servings : r.cookedWeightG && e.grams ? e.grams / r.cookedWeightG : undefined;
+          if (!(share !== undefined && share > 0)) continue;
+          const factor = (grams / 100) * share;
+          const n: Nutrients = { ...e.nutrients };
+          const keys = new Set([...Object.keys(before), ...Object.keys(food.per100g)]) as Set<NutrientId>;
+          for (const k of keys) {
+            const v = (n[k] ?? 0) + ((food.per100g[k] ?? 0) - (before[k] ?? 0)) * factor;
+            if (food.per100g[k] === undefined && Math.abs(v) < 1e-9) delete n[k];
+            else n[k] = Math.max(0, v);
+          }
+          await this.db.entries.update(e.id!, { nutrients: n });
+          changed++;
+        }
+      }
+      // Saved meals use the food's current numbers when logged; keep their backup copy in step too.
+      const meals = await this.db.savedMeals.filter((m) => m.items.some((i) => i.kind === 'food' && i.foodId === foodId)).toArray();
+      for (const m of meals) {
+        await this.db.savedMeals.update(m.id!, {
+          items: m.items.map((i) => (i.kind === 'food' && i.foodId === foodId ? { ...i, nutrients: scaleNutrients(food.per100g, i.grams) } : i)),
+        });
+      }
+    });
+    return changed;
+  }
+
   // Saved meals
 
   /** Turns diary entries into saved-meal items. */

@@ -2,6 +2,7 @@
  * Profile and goal form, used for first-run setup and later edits (More → Profile & goal).
  */
 import { useState } from 'preact/hooks';
+import { useChanged, useLeaveGuard } from '../router';
 import { ACTIVITY_LEVELS, formulaTdee, type Sex } from '../core/bmr';
 import { ageOn, type ISODate } from '../core/dates';
 import { dailyTarget, type GoalType } from '../core/goals';
@@ -49,6 +50,11 @@ export function ProfileForm(props: {
   const [goalKg, setGoalKg] = useState(props.settings.goalWeightKg ?? NaN);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Only counts as changed once you've touched something (the weight box reports its
+  // starting value on its own, which shouldn't count).
+  const [touched, setTouched] = useState(false);
+  const changed = useChanged({ sex, birthDate, cm, ft, inch, weightUnit, w: Math.round(weightKg * 10), activity, goalType, rate, protein, g: Math.round(goalKg * 10) });
+  const release = useLeaveGuard(touched && changed);
 
   const heightCm = heightUnit === 'cm' ? parseNum(cm) : feetInchesToCm(parseNum(ft), parseNum(inch || '0'));
   const age = birthDate ? ageOn(birthDate, props.today) : NaN;
@@ -69,6 +75,7 @@ export function ProfileForm(props: {
       return;
     }
     setSaving(true);
+    release();
     try {
       await props.onSubmit({
         profile: { sex, birthDate, heightCm, activityFactor: activity, startWeightKg: weightKg },
@@ -84,7 +91,8 @@ export function ProfileForm(props: {
   }
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onInput={() => setTouched(true)}
+      onClick={(e) => { if ((e.target as HTMLElement).closest('.segmented, select')) setTouched(true); }}>
       <Card>
         <h2>About you</h2>
         <div class="field">

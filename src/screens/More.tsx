@@ -9,7 +9,7 @@ import { parseWeighInsCsv } from '../data/csv';
 import { repo } from '../data/repo';
 import type { Food, GoalPeriod, Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, navigate } from '../router';
+import { goBack, navigate, useChanged, useLeaveGuard } from '../router';
 import { Card, Header, NumField, Segmented } from '../ui/components';
 import { kcalPer, parseNum } from '../ui/format';
 import { ProfileForm } from './ProfileForm';
@@ -115,6 +115,8 @@ export function SettingsScreen(props: { settings: Settings }) {
   const [settle, setSettle] = useState(String(s.settleDays));
   const [dayStart, setDayStart] = useState(String(s.dayStartHour));
   const [saved, setSaved] = useState(false);
+  const [saves, setSaves] = useState(0);
+  useLeaveGuard(useChanged({ energy, windowDays, settle, dayStart }, saves), 'Leave without saving these settings?');
 
   const e = parseNum(energy), w = parseNum(windowDays), st = parseNum(settle), d = parseNum(dayStart);
   const valid = e >= 3000 && e <= 9500 && w >= 14 && w <= 28 && st >= 0 && st <= 14 && Number.isInteger(d) && d >= 0 && d <= 8;
@@ -122,6 +124,7 @@ export function SettingsScreen(props: { settings: Settings }) {
   async function save() {
     await db.saveSettings({ energyPerKg: e, windowDays: Math.round(w), settleDays: Math.round(st), dayStartHour: d });
     setSaved(true);
+    setSaves((n) => n + 1);
   }
 
   return (

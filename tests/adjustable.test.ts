@@ -163,3 +163,55 @@ describe('rescaleText (per 100 g <-> per serving)', () => {
     expect(nutrientText(stored, 0.3)).toEqual({ kcal: '120', vitaminC: '12', vitaminB12: '1.5', iron: '4.2' });
   });
 });
+
+describe('editing a food updates what was logged with it', () => {
+  it('rescales food entries, recipe entries (by the food\'s part only) and saved-meal copies', async () => {
+    const { db, repo } = fresh();
+    const before = { kcal: 25, vitaminC: 0.04, vitaminK: 0.0001 }; // rocket per 100 g (wrong vitamin C)
+    const rocketId = await repo.saveFood({ source: 'custom', favourite: false, name: 'Wild rocket', per100g: before, servings: [{ label: '1 handful', grams: 20 }] });
+    const oilId = await repo.saveFood({ source: 'custom', favourite: false, name: 'Olive oil', per100g: { kcal: 900, vitaminE: 0.005 }, servings: [] });
+    const rocket = (await db.foods.get(rocketId))!;
+    const byGrams = await repo.logFood(rocket, '2026-12-01', 'lunch', { grams: 50 });
+    const byServing = await repo.logFood(rocket, '2026-12-02', 'lunch', { serving: rocket.servings[0]!, count: 2 });
+    const quick = await repo.quickAdd('2026-12-02', 'lunch', { kcal: 300 }, 'Sandwich');
+    const recipeId = await repo.saveRecipe({ name: 'Salad', servings: 2, favourite: false,
+      ingredients: [{ foodId: rocketId, grams: 100 }, { foodId: oilId, grams: 20 }] });
+    const recipeEntry = await repo.logRecipe((await db.recipes.get(recipeId))!, '2026-12-03', 'dinner', { portions: 1 });
+    const mealId = await repo.saveMeal({ name: 'Lunch', items: repo.entriesToItems([(await db.entries.get(byGrams))!]) });
+
+    expect(await repo.loggedUses(rocketId)).toEqual({ count: 3, first: '2026-12-01' });
+
+    // Correct the food: vitamin C was 0.04 g (40 mg), really 15 mg; add folate; handful is 25 g.
+    await repo.saveFood({ ...rocket, per100g: { kcal: 25, vitaminC: 0.015, vitaminK: 0.0001, folate: 0.0001 },
+      servings: [{ label: '1 handful', grams: 25 }] });
+    expect(await repo.updateLoggedFromFood(rocketId, before)).toBe(3);
+
+    const g = (await db.entries.get(byGrams))!;
+    expect(g.grams).toBe(50);
+    expect(g.nutrients.vitaminC).toBeCloseTo(0.0075, 10);
+    expect(g.nutrients.folate).toBeCloseTo(0.00005, 10);
+    const s = (await db.entries.get(byServing))!;
+    expect(s).toMatchObject({ unit: 'serving', amount: 2, grams: 50 }); // 2 handfuls, now 25 g each
+    expect(s.nutrients.kcal).toBeCloseTo(12.5, 6);
+    // Recipe: 1 of 2 portions = 50 g rocket + 10 g oil. Only rocket's part changes.
+    const r = (await db.entries.get(recipeEntry))!;
+    expect(r.nutrients.kcal).toBeCloseTo(12.5 + 90, 6);
+    expect(r.nutrients.vitaminC).toBeCloseTo(0.0075, 10);
+    expect(r.nutrients.vitaminE).toBeCloseTo(0.0005, 10);
+    expect(r.nutrients.folate).toBeCloseTo(0.00005, 10);
+    // Untouched: the quick add. Saved meal copy updated.
+    expect((await db.entries.get(quick))!.nutrients).toEqual({ kcal: 300 });
+    const m = (await db.savedMeals.get(mealId))!;
+    expect(m.items[0]!.nutrients.vitaminC).toBeCloseTo(0.0075, 10);
+  });
+
+  it('removing a value from the food removes it from entries that only had it from that food', async () => {
+    const { db, repo } = fresh();
+    const before = { kcal: 100, iodine: 0.0001 };
+    const id = await repo.saveFood({ source: 'custom', favourite: false, name: 'Thing', per100g: before, servings: [] });
+    const e = await repo.logFood((await db.foods.get(id))!, '2026-12-01', 'lunch', { grams: 100 });
+    await repo.saveFood({ ...(await db.foods.get(id))!, per100g: { kcal: 100 } });
+    await repo.updateLoggedFromFood(id, before);
+    expect((await db.entries.get(e))!.nutrients).toEqual({ kcal: 100 });
+  });
+});

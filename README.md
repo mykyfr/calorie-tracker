@@ -84,8 +84,16 @@ in **Settings**).
   quick entry can be scaled with "Had more or less?".
 - **Create a food from anywhere you search**: "+ Create a new food" sits under the search box, including while
   building a saved meal or recipe, and the new food goes straight in without losing what you'd entered.
-- **Fill in a food's missing vitamins with AI**: in the food editor, "Missing vitamins and minerals? Ask an AI" copies
-  a prompt with the food's name and label values; paste the reply and only the blank boxes are filled.
+- **Fill in a food's missing vitamins with AI**: in the food editor, "No label, or missing vitamins? Ask an AI" copies
+  a prompt with the food's name and label values; paste the reply, then "Fill in" the blank boxes only, or
+  "Replace all" with the AI's numbers (undo available).
+- **Clear a food's numbers in one tap**: "Clear all numbers" or "Clear vitamins and minerals", with Undo.
+- **Fixing a food fixes what you logged**: saving an edited food also updates every diary entry that used it
+  (recipes you logged with it change by that food's part only, and saved meals follow). Untick "Also update…"
+  to leave past days alone.
+- **No lost work**: leaving a screen with unsaved changes (Back, the ← arrow, the tabs, closing the app) asks
+  first; Cancel keeps you there. Deleting a diary entry or weigh-in asks too. Typing in Quick add or the AI tab
+  survives switching tabs.
 
 ## Vitamins and minerals report
 

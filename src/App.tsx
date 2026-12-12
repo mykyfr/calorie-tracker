@@ -16,7 +16,7 @@
  *   #/more[/profile|foods|recipes|meals|settings|backup]
  */
 import { useSettings, useToday } from './hooks';
-import { useRoute } from './router';
+import { navigate, useRoute } from './router';
 import { Today } from './screens/Today';
 import { AddFood, LogAmount, LogRecipe } from './screens/AddFood';
 import { RecipeEditor, RecipesScreen, SavedMealEditor, SavedMealsScreen } from './screens/Recipes';
@@ -115,7 +115,8 @@ export function App() {
       {screen}
       <nav class="tabbar">
         {TABS.map((t) => (
-          <a href={`#/${t.id}`} class={activeTab === t.id ? 'on' : ''} aria-current={activeTab === t.id ? 'page' : undefined}>
+          <a href={`#/${t.id}`} class={activeTab === t.id ? 'on' : ''} aria-current={activeTab === t.id ? 'page' : undefined}
+            onClick={(e) => { e.preventDefault(); navigate(t.id); }}>
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d={ICONS[t.id]} />
             </svg>

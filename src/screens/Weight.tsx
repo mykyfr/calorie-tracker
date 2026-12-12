@@ -16,7 +16,7 @@ import { TimeChart } from '../ui/Chart';
 import { COLORS, RANGE_OPTIONS, type RangeDays } from './Insights';
 import { formatShortUK as fmtShort } from '../core/dates';
 import { WeightField } from '../ui/WeightField';
-import { navigate } from '../router';
+import { navigate, useLeaveGuard } from '../router';
 
 export function Weight(props: { today: ISODate; settings: Settings }) {
   const { today, settings } = props;
@@ -151,6 +151,8 @@ function WeighInForm(props: {
   const [kg, setKg] = useState(NaN);
   const [error, setError] = useState('');
   const ref = useRef<HTMLFormElement>(null);
+  const typed = Number.isFinite(kg) && (props.initialKg === undefined || Math.abs(kg - props.initialKg) >= 0.05);
+  const release = useLeaveGuard(typed, 'Leave without saving this weigh-in?');
   useEffect(() => {
     if (props.inline) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, []);
@@ -167,6 +169,7 @@ function WeighInForm(props: {
         // The time is only known for today's weigh-in; past days are entered later.
         time: props.isToday ? `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` : undefined,
       });
+      release();
       props.onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -183,6 +186,7 @@ function WeighInForm(props: {
           <button class="btn danger" type="button" onClick={async () => {
             if (!confirm(`Delete the weigh-in for ${formatShortUK(props.date)}?`)) return;
             await repo.deleteWeighIn(props.date);
+            release();
             props.onDone();
           }}>
             Delete

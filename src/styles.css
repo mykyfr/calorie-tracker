@@ -253,3 +253,8 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .unit-btn { background: var(--card-2); border: 0; border-radius: 8px; padding: 6px 8px; color: var(--accent); font-size: 0.85rem;
   cursor: pointer; white-space: nowrap; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; }
 .check-box { background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 10px 0 4px; font-size: 0.88rem; line-height: 1.5; }
+
+/* Clear numbers / undo in the food editor */
+.clear-row { margin: 4px 0 8px; flex-wrap: wrap; }
+.undo-line { background: var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.92rem; }
+[hidden] { display: none !important; }

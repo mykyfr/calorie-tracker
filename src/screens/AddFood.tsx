@@ -12,7 +12,7 @@ import { db } from '../data/db';
 import { recipeTotals, repo } from '../data/repo';
 import type { Food, LogEntry, Recipe, SavedMeal, SavedMealItem, Settings } from '../data/types';
 import { useLive } from '../hooks';
-import { goBack, navigate, replace } from '../router';
+import { goBack, navigate, replace, useChanged, useLeaveGuard } from '../router';
 import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
 import { FoodPicker } from '../ui/FoodPicker';
 import { kcal, parseNum } from '../ui/format';
@@ -22,7 +22,10 @@ type Tab = 'foods' | 'recipes' | 'meals' | 'quick' | 'ai';
 export function AddFood(props: { date: ISODate; meal: string; settings: Settings }) {
   const { date, meal, settings } = props;
   const mealName = settings.meals.find((m) => m.id === meal)?.name ?? meal;
-  const [tab, setTab] = useState<Tab>('foods');
+  const [tab, setTabState] = useState<Tab>('foods');
+  // Tabs with typing (Quick, AI) stay alive once opened, so switching tabs doesn't lose it.
+  const [opened, setOpened] = useState<Set<Tab>>(() => new Set(['foods']));
+  const setTab = (t: Tab) => { setTabState(t); setOpened((o) => (o.has(t) ? o : new Set([...o, t]))); };
   const yesterday = addDays(date, -1);
   const yesterdays = useLive(
     () => db.entries.where('[date+meal]').equals([yesterday, meal]).sortBy('createdAt'),
@@ -63,12 +66,14 @@ export function AddFood(props: { date: ISODate; meal: string; settings: Settings
       )}
       {tab === 'recipes' && <RecipeList onPick={(r) => navigate('logrecipe', date, meal, r.id!)} />}
       {tab === 'meals' && <SavedMealList date={date} meal={meal} />}
-      {tab === 'ai' && <AiImport date={date} meal={meal} />}
-      {tab === 'quick' && (
-        <QuickAdd onSave={async (n, name) => {
-          await repo.quickAdd(date, meal, n, name);
-          goBack('today', date);
-        }} />
+      {opened.has('ai') && <div hidden={tab !== 'ai'}><AiImport date={date} meal={meal} /></div>}
+      {opened.has('quick') && (
+        <div hidden={tab !== 'quick'}>
+          <QuickAdd onSave={async (n, name) => {
+            await repo.quickAdd(date, meal, n, name);
+            goBack('today', date);
+          }} />
+        </div>
       )}
     </main>
   );
@@ -146,6 +151,7 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
   const k = parseNum(cal);
   const opt = (s: string) => (Number.isFinite(parseNum(s)) ? parseNum(s) : undefined);
   const fromMacros = 4 * (opt(p) ?? 0) + 4 * (opt(c) ?? 0) + 9 * (opt(f) ?? 0);
+  const release = useLeaveGuard(useChanged({ name, more, cal, p, c, f }), 'Leave without adding? What you typed in Quick add will be lost.');
 
   return (
     <Card>
@@ -164,7 +170,7 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
       <p class="muted">Optional: anything else you know, for the whole amount you ate.</p>
       <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} />
       <button class="btn primary block" disabled={!(k >= 0)}
-        onClick={() => props.onSave({ ...nutrientsFromText(more), kcal: k, protein: opt(p), carbs: opt(c), fat: opt(f) }, name)}>
+        onClick={() => { release(); void props.onSave({ ...nutrientsFromText(more), kcal: k, protein: opt(p), carbs: opt(c), fat: opt(f) }, name); }}>
         Add
       </button>
     </Card>
@@ -329,6 +335,8 @@ function AiImport(props: { date: ISODate; meal: string }) {
   const [saveAs, setSaveAs] = useState('');
   const [asFoods, setAsFoods] = useState(true);
   const [saving, setSaving] = useState(false);
+  const release = useLeaveGuard(reply.trim() !== '' || oneName.trim() !== '' || saveAs.trim() !== '',
+    'Leave without adding? The pasted AI reply will be lost.');
 
   let parsed: { items: AiItem[]; warnings: string[] } | undefined;
   let error = '';
@@ -374,6 +382,7 @@ function AiImport(props: { date: ISODate; meal: string }) {
       }
     }
     if (saveAs.trim()) await repo.saveMeal({ name: saveAs.trim(), items: mealItems });
+    release();
     goBack('today', props.date);
   }
 
