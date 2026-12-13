@@ -3,7 +3,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { liveQuery } from 'dexie';
 import { db } from './data/db';
 import { DEFAULT_SETTINGS, type Settings } from './data/types';
-import { logicalDate, type ISODate } from './core/dates';
+import { addDays, ageOn, logicalDate, type ISODate } from './core/dates';
+import { dailyReferences, personalTargets, type NutrientTarget } from './core/drv';
+import { sumNutrients, type NutrientId } from './core/nutrients';
+import { computeTrend, trendOn } from './core/trend';
 
 /**
  * Runs a database query and re-runs it automatically whenever the data it read changes.
@@ -54,4 +57,40 @@ export function useToday(dayStartHour = DEFAULT_SETTINGS.dayStartHour): ISODate 
     };
   }, [dayStartHour]);
   return today;
+}
+
+export type DailyTargets = Partial<Record<NutrientId, NutrientTarget>>;
+
+/**
+ * Your daily target (or limit) for each nutrient, for showing a food's "% of your day".
+ * The same targets as the vitamins report: your sex, age and trend weight, with thiamin,
+ * niacin and B6 scaled to what you've eaten over the last two weeks.
+ */
+export function useDailyTargets(): DailyTargets | undefined {
+  const settings = useSettings();
+  const today = useToday(settings?.dayStartHour);
+  return useLive(async () => {
+    const profile = settings?.profile;
+    if (!profile) return undefined;
+    const from = addDays(today, -13);
+    const [entries, records, weighIns] = await Promise.all([
+      db.entries.where('date').between(from, today, true, true).toArray(),
+      db.days.where('date').between(from, today, true, true).toArray(),
+      db.weighIns.toArray(),
+    ]);
+    const complete = new Set(records.filter((r) => r.complete).map((r) => r.date));
+    const byDate = new Map<string, typeof entries>();
+    for (const e of entries) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+    let days = [...byDate.entries()].filter(([d]) => complete.has(d));
+    if (days.length === 0) days = [...byDate.entries()];
+    const totals = days.map(([, es]) => sumNutrients(es.map((e) => e.nutrients)));
+    const avg = (k: 'kcal' | 'protein') => (totals.length ? totals.reduce((s, t) => s + (t[k] ?? 0), 0) / totals.length : undefined);
+    return dailyReferences(personalTargets({
+      sex: profile.sex,
+      age: ageOn(profile.birthDate, today),
+      weightKg: trendOn(computeTrend(weighIns), today) ?? profile.startWeightKg,
+      kcalPerDay: avg('kcal'),
+      proteinPerDay: avg('protein'),
+    }));
+  }, [settings, today], undefined);
 }

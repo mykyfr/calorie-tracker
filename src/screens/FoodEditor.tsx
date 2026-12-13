@@ -2,15 +2,15 @@
  * Create or edit a custom food. Copy the label: values can be entered per 100 g or
  * per serving (they're converted to per-100 g for storage).
  */
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { NUTRIENT_BY_ID, type NutrientId } from '../core/nutrients';
 import { formatShortUK } from '../core/dates';
 import { db } from '../data/db';
 import { repo } from '../data/repo';
 import type { Food, ServingSize } from '../data/types';
-import { useLive } from '../hooks';
+import { useDailyTargets, useLive } from '../hooks';
 import { goBack, replace, useChanged, useLeaveGuard } from '../router';
-import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
+import { Card, Header, NumField, PasteButton, Segmented, TextField } from '../ui/components';
 import { kcal, parseNum } from '../ui/format';
 import { NutrientGroups, nutrientsFromText, nutrientText, rescaleText, type NutrientText } from '../ui/NutrientFields';
 import { foodPrompt, parseAiReply, type AiItem } from '../data/aiImport';
@@ -73,6 +73,7 @@ function FoodForm(props: {
     setUndo({ msg, values });
     setValues(next);
   }
+  const targets = useDailyTargets();
   const isMicro = (id: string) => ['vitamin', 'mineral'].includes(NUTRIENT_BY_ID[id as NutrientId]?.group ?? '');
 
   const set = (id: string, v: string) => setValues((old) => ({ ...old, [id]: v }));
@@ -212,7 +213,12 @@ function FoodForm(props: {
           {field('carbs', 'Carbs', 'g')}
           {field('fat', 'Fat', 'g')}
         </div>
-        <NutrientGroups values={values} onChange={set} />
+        {targets && (
+          <p class="muted small-note">
+            Small % = how much of your daily need {basis === '100g' ? '100 g' : `${sName}`} gives you.
+          </p>
+        )}
+        <NutrientGroups values={values} onChange={set} targets={targets} />
         {basisG > 0 && per100.kcal !== undefined && (
           <div class="check-box">
             <div><span class="muted">Per 100 g:</span> {summary(1)}</div>
@@ -275,6 +281,7 @@ function AiFill(props: {
   const [reply, setReply] = useState('');
   const [msg, setMsg] = useState('');
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const box = useRef<HTMLTextAreaElement>(null);
   const known = props.basisG > 0 ? nutrientsFromText(props.values, 100 / props.basisG) : {};
   const prompt = foodPrompt(props.name.trim() || 'this food', props.brand.trim() || undefined, known);
 
@@ -307,7 +314,8 @@ function AiFill(props: {
       {copied === 'failed' && (
         <textarea class="ai-text" readOnly rows={6} value={prompt} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
       )}
-      <textarea class="ai-text" rows={4} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
+      <PasteButton onPaste={(t) => { setReply(t); setMsg(''); }} focusBox={() => box.current?.focus()} />
+      <textarea ref={box} class="ai-text" rows={4} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
         onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setMsg(''); }} />
       {error && <p class="warning warning">{error}</p>}
       {parsed && (

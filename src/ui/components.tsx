@@ -43,10 +43,12 @@ export function NumField(props: {
   placeholder?: string;
   autoFocus?: boolean;
   id?: string;
+  /** Small extra text after the label, e.g. "16%" of your day. */
+  note?: string;
 }) {
   return (
     <label class="field">
-      <span class="field-label">{props.label}</span>
+      <span class="field-label">{props.label}{props.note && <span class="field-note">{props.note}</span>}</span>
       <span class="field-row">
         <input
           id={props.id}
@@ -161,5 +163,28 @@ export function UKDateField(props: {
       </span>
       {showError && <span class="muted">{tooLate ? "That's in the future." : 'Use DD/MM/YYYY, e.g. 01/06/2005.'}</span>}
     </label>
+  );
+}
+
+/**
+ * "Paste" for the AI reply boxes: reads the clipboard in one tap. Firefox shows its own
+ * small "Paste" bubble to confirm. If the browser won't allow it, focuses the box instead.
+ */
+export function PasteButton(props: { onPaste: (text: string) => void; focusBox?: () => void }) {
+  const [msg, setMsg] = useState('');
+  return (
+    <span class="paste-wrap">
+      <button type="button" class="btn small paste-btn" onClick={async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text.trim()) { props.onPaste(text); setMsg(''); }
+          else setMsg('Nothing copied yet.');
+        } catch {
+          props.focusBox?.();
+          setMsg('Long-press the box and tap Paste.');
+        }
+      }}>Paste</button>
+      {msg && <span class="muted small-note"> {msg}</span>}
+    </span>
   );
 }

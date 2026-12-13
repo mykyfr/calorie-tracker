@@ -7,11 +7,11 @@ import { useState } from 'preact/hooks';
 import { db } from '../data/db';
 import { gramsFromName, repo } from '../data/repo';
 import type { LogEntry, Settings } from '../data/types';
-import { useLive } from '../hooks';
+import { useDailyTargets, useLive } from '../hooks';
 import { goBack, navigate, replace, useChanged, useLeaveGuard } from '../router';
 import type { ISODate } from '../core/dates';
 import { scaleNutrients } from '../core/nutrients';
-import { NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
+import { NutrientBreakdown, NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
 import { Card, Header, NumField, TextField } from '../ui/components';
 import { fmtNutrient, kcal, parseNum } from '../ui/format';
 import { describeAmount } from './Today';
@@ -45,6 +45,7 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
   const fresh = food && entry.grams !== undefined ? scaleNutrients(food.per100g, entry.grams) : undefined;
   const differs = fresh !== undefined && JSON.stringify(round(fresh)) !== JSON.stringify(round(n));
   const opt = (s: string) => (Number.isFinite(parseNum(s)) ? parseNum(s) : undefined);
+  const targets = useDailyTargets();
   const release = useLeaveGuard(useChanged({ amount, gramsText, meal, name, cal, p, c, f, more }),
     'Leave without saving? Your changes to this entry will be lost.');
 
@@ -88,7 +89,7 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
               <NumField label="Carbs" value={c} onInput={setC} suffix="g" />
               <NumField label="Fat" value={f} onInput={setF} suffix="g" />
             </div>
-            <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} />
+            <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} targets={targets} />
           </>
         ) : (
           <>
@@ -110,6 +111,7 @@ function EntryForm({ entry, settings, today }: { entry: LogEntry; settings: Sett
             <p class="muted">
               Protein {fmtNutrient('protein', n.protein)} · Carbs {fmtNutrient('carbs', n.carbs)} · Fat {fmtNutrient('fat', n.fat)}
             </p>
+            <NutrientBreakdown nutrients={n} targets={targets} />
             {food && (
               <button class="link" onClick={() => navigate('food', food.id!)}>Edit this food (vitamins, minerals…)</button>
             )}

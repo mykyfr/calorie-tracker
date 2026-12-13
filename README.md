@@ -87,6 +87,10 @@ in **Settings**).
 - **Fill in a food's missing vitamins with AI**: in the food editor, "No label, or missing vitamins? Ask an AI" copies
   a prompt with the food's name and label values; paste the reply, then "Fill in" the blank boxes only, or
   "Replace all" with the AI's numbers (undo available).
+- **% of your day**: next to each vitamin, mineral, sugars, salt and so on (in the food editor, Quick add, a
+  logged entry, the log screen and the AI tab), a small % shows how much of your daily target or limit that
+  amount gives. Sugars use the 90 g label reference intake.
+- **Paste button** on the AI reply boxes, and the Add screen opens on the tab you used last.
 - **Clear a food's numbers in one tap**: "Clear all numbers" or "Clear vitamins and minerals", with Undo.
 - **Fixing a food fixes what you logged**: saving an edited food also updates every diary entry that used it
   (recipes you logged with it change by that food's part only, and saved meals follow). Untick "Also update…"

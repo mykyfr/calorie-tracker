@@ -125,3 +125,26 @@ describe('nutrient report', () => {
     expect(r2.days).toHaveLength(1);
   });
 });
+
+import { dailyReferences } from '../src/core/drv';
+import { pctOfDay } from '../src/ui/NutrientFields';
+describe('% of your day', () => {
+  const t = dailyReferences(personalTargets({ sex: 'male', age: 21, weightKg: 63 }));
+  it('is the amount as a share of your target or limit', () => {
+    expect(pctOfDay('calcium', 281, t)).toBe('40%'); // 281 of 700 mg
+    expect(pctOfDay('vitaminB12', 0.3, t)).toBe('20%'); // 0.3 of 1.5 µg
+    expect(pctOfDay('salt', 0.25, t)).toBe('4%'); // of the 6 g limit
+    expect(pctOfDay('sugars', 27.5, t)).toBe('31%'); // of the 90 g label reference
+    expect(pctOfDay('vitaminD', 0.07, t)).toBe('<1%');
+    expect(pctOfDay('iron', 0, t)).toBe('0%');
+  });
+  it('is blank where there is no daily amount', () => {
+    expect(pctOfDay('cholesterol', 20, t)).toBe('');
+    expect(pctOfDay('water', 178, t)).toBe('');
+    expect(pctOfDay('calcium', NaN, t)).toBe('');
+    expect(pctOfDay('calcium', 100, undefined)).toBe('');
+  });
+  it('does not add sugars to the targets the report judges', () => {
+    expect(personalTargets({ sex: 'male', age: 21, weightKg: 63 }).sugars).toBeUndefined();
+  });
+});

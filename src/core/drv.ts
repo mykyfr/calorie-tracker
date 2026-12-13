@@ -134,3 +134,12 @@ export const FOOD_SOURCES: Partial<Record<NutrientId, string>> = {
   caffeine: 'coffee, energy drinks, pre-workout, tea',
   alcohol: 'drinks; spreading them out and having drink-free days is advised',
 };
+
+/**
+ * Daily amounts used to show "% of your day" next to a food's nutrients: your personal
+ * targets and limits, plus the UK label reference intake for total sugars (90 g), which
+ * isn't a target the vitamins report judges you against.
+ */
+export function dailyReferences(targets: Partial<Record<NutrientId, NutrientTarget>>): Partial<Record<NutrientId, NutrientTarget>> {
+  return { ...targets, sugars: { amount: 90, kind: 'max', basis: 'UK label reference intake for total sugars' } };
+}

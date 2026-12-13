@@ -2,30 +2,46 @@
  * Add to a meal: your foods, the UK food database, Open Food Facts search, barcode scan,
  * recipes, saved meals, quick-add, an AI estimate, or a copy of yesterday's meal.
  */
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { addDays, formatShortUK, type ISODate } from '../core/dates';
 import { describeAmount } from './Today';
-import { sumNutrients, type Nutrients } from '../core/nutrients';
+import { scaleNutrients, sumNutrients, type Nutrients } from '../core/nutrients';
 import { aiPrompt, parseAiReply, type AiItem } from '../data/aiImport';
-import { NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
+import { NutrientBreakdown, NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
 import { db } from '../data/db';
 import { recipeTotals, repo } from '../data/repo';
 import type { Food, LogEntry, Recipe, SavedMeal, SavedMealItem, Settings } from '../data/types';
-import { useLive } from '../hooks';
+import { useDailyTargets, useLive } from '../hooks';
 import { goBack, navigate, replace, useChanged, useLeaveGuard } from '../router';
-import { Card, Header, NumField, Segmented, TextField } from '../ui/components';
+import { Card, Header, NumField, PasteButton, Segmented, TextField } from '../ui/components';
 import { FoodPicker } from '../ui/FoodPicker';
 import { kcal, parseNum } from '../ui/format';
 
 type Tab = 'foods' | 'recipes' | 'meals' | 'quick' | 'ai';
 
+const TAB_KEY = 'addFoodTab';
+const TABS: Tab[] = ['foods', 'recipes', 'meals', 'quick', 'ai'];
+function lastTab(): Tab {
+  try {
+    const t = localStorage.getItem(TAB_KEY) as Tab | null;
+    return t && TABS.includes(t) ? t : 'foods';
+  } catch {
+    return 'foods';
+  }
+}
+
 export function AddFood(props: { date: ISODate; meal: string; settings: Settings }) {
   const { date, meal, settings } = props;
   const mealName = settings.meals.find((m) => m.id === meal)?.name ?? meal;
-  const [tab, setTabState] = useState<Tab>('foods');
+  // Opens on the tab you used last (e.g. AI, if that's how you usually log).
+  const [tab, setTabState] = useState<Tab>(() => lastTab());
   // Tabs with typing (Quick, AI) stay alive once opened, so switching tabs doesn't lose it.
-  const [opened, setOpened] = useState<Set<Tab>>(() => new Set(['foods']));
-  const setTab = (t: Tab) => { setTabState(t); setOpened((o) => (o.has(t) ? o : new Set([...o, t]))); };
+  const [opened, setOpened] = useState<Set<Tab>>(() => new Set([tab]));
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    setOpened((o) => (o.has(t) ? o : new Set([...o, t])));
+    try { localStorage.setItem(TAB_KEY, t); } catch { /* private mode: just don't remember */ }
+  };
   const yesterday = addDays(date, -1);
   const yesterdays = useLive(
     () => db.entries.where('[date+meal]').equals([yesterday, meal]).sortBy('createdAt'),
@@ -152,6 +168,7 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
   const opt = (s: string) => (Number.isFinite(parseNum(s)) ? parseNum(s) : undefined);
   const fromMacros = 4 * (opt(p) ?? 0) + 4 * (opt(c) ?? 0) + 9 * (opt(f) ?? 0);
   const release = useLeaveGuard(useChanged({ name, more, cal, p, c, f }), 'Leave without adding? What you typed in Quick add will be lost.');
+  const targets = useDailyTargets();
 
   return (
     <Card>
@@ -168,7 +185,7 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
       )}
       <TextField label="Label (optional)" value={name} onInput={setName} placeholder="e.g. Meal deal" />
       <p class="muted">Optional: anything else you know, for the whole amount you ate.</p>
-      <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} />
+      <NutrientGroups values={more} onChange={(id, v) => setMore((old) => ({ ...old, [id]: v }))} targets={targets} />
       <button class="btn primary block" disabled={!(k >= 0)}
         onClick={() => { release(); void props.onSave({ ...nutrientsFromText(more), kcal: k, protein: opt(p), carbs: opt(c), fat: opt(f) }, name); }}>
         Add
@@ -213,6 +230,7 @@ function AmountForm(props: { date: ISODate; meal: string; food: Food; last?: Log
   const totalGrams = serving ? serving.grams * value : value;
   const f = totalGrams / 100;
   const mealName = props.settings.meals.find((m) => m.id === meal)?.name ?? meal;
+  const targets = useDailyTargets();
 
   function pick(m: 'g' | number) {
     setMode(m);
@@ -256,6 +274,10 @@ function AmountForm(props: { date: ISODate; meal: string; food: Food; last?: Log
           <div>C {fmt(food.per100g.carbs, f)}</div>
           <div>F {fmt(food.per100g.fat, f)}</div>
         </div>
+        {totalGrams > 0 && (
+          <NutrientBreakdown nutrients={scaleNutrients(food.per100g, totalGrams)} targets={targets}
+            title={`Vitamins, minerals and more in ${+totalGrams.toFixed(1)} g`} />
+        )}
         <label class="field">
           <span class="field-label">Meal</span>
           <select value={meal} onChange={(e) => setMeal((e.target as HTMLSelectElement).value)}>
@@ -284,6 +306,7 @@ export function LogRecipe(props: { date: ISODate; meal: string; recipeId: number
   const [mode, setMode] = useState<'portions' | 'grams'>('portions');
   const [amount, setAmount] = useState('1');
   const [meal, setMeal] = useState(props.meal);
+  const targets = useDailyTargets();
   if (!recipe || !totals) return <main class="page"><Header title="Recipe" back /></main>;
 
   const value = parseNum(amount);
@@ -306,6 +329,9 @@ export function LogRecipe(props: { date: ISODate; meal: string; recipeId: number
           <div>C {Math.round(n('carbs'))} g</div>
           <div>F {Math.round(n('fat'))} g</div>
         </div>
+        {Number.isFinite(factor) && factor > 0 && (
+          <NutrientBreakdown nutrients={Object.fromEntries(Object.entries(totals.total).map(([k, v]) => [k, (v ?? 0) * factor]))} targets={targets} />
+        )}
         {totals.missing > 0 && <p class="warning warning">{totals.missing} ingredient(s) were deleted from your foods and aren't counted.</p>}
         <label class="field">
           <span class="field-label">Meal</span>
@@ -335,6 +361,8 @@ function AiImport(props: { date: ISODate; meal: string }) {
   const [saveAs, setSaveAs] = useState('');
   const [asFoods, setAsFoods] = useState(true);
   const [saving, setSaving] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const targets = useDailyTargets();
   const release = useLeaveGuard(reply.trim() !== '' || oneName.trim() !== '' || saveAs.trim() !== '',
     'Leave without adding? The pasted AI reply will be lost.');
 
@@ -406,11 +434,11 @@ function AiImport(props: { date: ISODate; meal: string }) {
             <textarea class="ai-text" readOnly rows={8} value={aiPrompt()} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
           </details>
         )}
-        <label class="field">
-          <span class="field-label">AI's reply</span>
-          <textarea class="ai-text" rows={6} value={reply} placeholder="Paste the reply here"
+        <div class="field">
+          <span class="field-label paste-label">AI's reply <PasteButton onPaste={(t) => { setReply(t); setRemoved(new Set()); }} focusBox={() => box.current?.focus()} /></span>
+          <textarea ref={box} class="ai-text" rows={6} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
             onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setRemoved(new Set()); }} />
-        </label>
+        </div>
         {error && <p class="warning warning">{error}</p>}
       </Card>
 
@@ -434,6 +462,7 @@ function AiImport(props: { date: ISODate; meal: string }) {
               ),
             )}
           </div>
+          <NutrientBreakdown nutrients={total} targets={targets} title={items.length > 1 ? 'Vitamins, minerals and more (all items)' : undefined} />
           {parsed.warnings.map((w) => <p class="muted">{w}</p>)}
           <p class="muted">
             These are estimates. Check the portion sizes look right; they matter far more than anything else. You can edit
