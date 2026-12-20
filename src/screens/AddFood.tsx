@@ -6,8 +6,8 @@ import { useRef, useState } from 'preact/hooks';
 import { addDays, formatShortUK, type ISODate } from '../core/dates';
 import { describeAmount } from './Today';
 import { scaleNutrients, sumNutrients, type Nutrients } from '../core/nutrients';
-import { aiPrompt, parseAiReply, type AiItem } from '../data/aiImport';
-import { NutrientBreakdown, NutrientGroups, nutrientsFromText, type NutrientText } from '../ui/NutrientFields';
+import { parseAiReply, type AiItem } from '../data/aiImport';
+import { NutrientBreakdown, NutrientGroups, nutrientsFromText, nutrientText, type NutrientText } from '../ui/NutrientFields';
 import { db } from '../data/db';
 import { recipeTotals, repo } from '../data/repo';
 import type { Food, LogEntry, Recipe, SavedMeal, SavedMealItem, Settings } from '../data/types';
@@ -169,9 +169,41 @@ function QuickAdd(props: { onSave: (n: Nutrients, name: string) => Promise<void>
   const fromMacros = 4 * (opt(p) ?? 0) + 4 * (opt(c) ?? 0) + 9 * (opt(f) ?? 0);
   const release = useLeaveGuard(useChanged({ name, more, cal, p, c, f }), 'Leave without adding? What you typed in Quick add will be lost.');
   const targets = useDailyTargets();
+  const [aiText, setAiText] = useState('');
+  const [aiMsg, setAiMsg] = useState('');
+  const aiBox = useRef<HTMLTextAreaElement>(null);
+
+  /** Fills every box from a pasted AI reply (several items are added together). */
+  function fillFromAi(text: string) {
+    setAiText(text);
+    if (!text.trim()) return setAiMsg('');
+    try {
+      const { items } = parseAiReply(text);
+      const t = sumNutrients(items.map((i) => i.nutrients));
+      const num = (v: number | undefined, d = 1) => (v === undefined ? '' : String(+v.toFixed(d)));
+      setCal(num(t.kcal, 0));
+      setP(num(t.protein));
+      setC(num(t.carbs));
+      setF(num(t.fat));
+      const { kcal: _k, protein: _p, carbs: _c, fat: _f, ...rest } = t;
+      setMore(nutrientText(rest));
+      const grams = items.every((i) => i.grams) ? items.reduce((s, i) => s + (i.grams ?? 0), 0) : undefined;
+      const base = items.map((i) => i.name).join(', ').slice(0, 80);
+      setName(grams ? `${base} (${Math.round(grams)} g)` : base);
+      setAiMsg(`Filled in from ${items.length} item${items.length === 1 ? '' : 's'}. Change anything below, then Add.`);
+    } catch (e) {
+      setAiMsg((e as Error).message);
+    }
+  }
 
   return (
     <Card>
+      <div class="field">
+        <span class="field-label paste-label">From AI (optional) <PasteButton onPaste={fillFromAi} focusBox={() => aiBox.current?.focus()} /></span>
+        <textarea ref={aiBox} class="ai-text" rows={2} value={aiText} placeholder="Paste an AI reply to fill everything in" aria-label="AI reply for quick add"
+          onInput={(e) => fillFromAi((e.target as HTMLTextAreaElement).value)} />
+        {aiMsg && <p class="muted small-note">{aiMsg}</p>}
+      </div>
       <NumField label="Calories" value={cal} onInput={setCal} suffix="kcal" autoFocus />
       <div class="three-col">
         <NumField label="Protein" value={p} onInput={setP} suffix="g" placeholder="opt." />
@@ -353,9 +385,11 @@ export function LogRecipe(props: { date: ISODate; meal: string; recipeId: number
  * or description, paste the reply back. See data/aiImport.ts.
  */
 function AiImport(props: { date: ISODate; meal: string }) {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const [reply, setReply] = useState('');
   const [removed, setRemoved] = useState<Set<number>>(new Set());
+  // Your changes to each item (by position): a shorter name, or the grams you actually had.
+  const [edits, setEdits] = useState<Record<number, { name?: string; grams?: string }>>({});
+  const [editing, setEditing] = useState<number | undefined>(undefined);
   const [asOne, setAsOne] = useState(false);
   const [oneName, setOneName] = useState('');
   const [saveAs, setSaveAs] = useState('');
@@ -365,6 +399,7 @@ function AiImport(props: { date: ISODate; meal: string }) {
   const targets = useDailyTargets();
   const release = useLeaveGuard(reply.trim() !== '' || oneName.trim() !== '' || saveAs.trim() !== '',
     'Leave without adding? The pasted AI reply will be lost.');
+  const newReply = (t: string) => { setReply(t); setRemoved(new Set()); setEdits({}); setEditing(undefined); };
 
   let parsed: { items: AiItem[]; warnings: string[] } | undefined;
   let error = '';
@@ -375,18 +410,18 @@ function AiImport(props: { date: ISODate; meal: string }) {
       error = (e as Error).message;
     }
   }
-  const items = parsed?.items.filter((_, i) => !removed.has(i)) ?? [];
+  // Each item with your edits applied: new grams rescale every nutrient.
+  const edited = (parsed?.items ?? []).map((item, i): AiItem => {
+    const e = edits[i] ?? {};
+    const name = e.name !== undefined && e.name.trim() ? e.name.trim() : item.name;
+    const g = e.grams !== undefined ? parseNum(e.grams) : NaN;
+    if (!(g > 0)) return { ...item, name };
+    const factor = item.grams && item.grams > 0 ? g / item.grams : 1;
+    return { name, grams: g, nutrients: scaleBy(item.nutrients, factor) };
+  });
+  const items = edited.filter((_, i) => !removed.has(i));
   const total = sumNutrients(items.map((i) => i.nutrients));
-  const label = (i: AiItem) => (i.grams ? `${i.name} (${Math.round(i.grams)} g)` : i.name);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(aiPrompt());
-      setCopied('yes');
-    } catch {
-      setCopied('failed');
-    }
-  }
+  const setEdit = (i: number, patch: { name?: string; grams?: string }) => setEdits((old) => ({ ...old, [i]: { ...old[i], ...patch } }));
 
   async function add() {
     if (!items.length) return;
@@ -417,27 +452,10 @@ function AiImport(props: { date: ISODate; meal: string }) {
   return (
     <>
       <Card>
-        <h2>Log from an AI estimate</h2>
-        <ol class="steps">
-          <li>
-            <button class="btn small" onClick={copy}>{copied === 'yes' ? '✓ Prompt copied' : 'Copy the prompt'}</button>
-          </li>
-          <li>
-            Paste it into Claude, ChatGPT or another AI chat. After "What I ate:", add a photo and/or describe the meal
-            (the more detail, e.g. "200 g rice, 2 tbsp oil", the better).
-          </li>
-          <li>Copy the AI's whole reply and paste it below.</li>
-        </ol>
-        {copied === 'failed' && (
-          <details class="explainer" open>
-            <summary>Couldn't copy automatically. Select and copy this instead:</summary>
-            <textarea class="ai-text" readOnly rows={8} value={aiPrompt()} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
-          </details>
-        )}
         <div class="field">
-          <span class="field-label paste-label">AI's reply <PasteButton onPaste={(t) => { setReply(t); setRemoved(new Set()); }} focusBox={() => box.current?.focus()} /></span>
-          <textarea ref={box} class="ai-text" rows={6} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
-            onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setRemoved(new Set()); }} />
+          <span class="field-label paste-label">AI's reply <PasteButton onPaste={newReply} focusBox={() => box.current?.focus()} /></span>
+          <textarea ref={box} class="ai-text" rows={4} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
+            onInput={(e) => newReply((e.target as HTMLTextAreaElement).value)} />
         </div>
         {error && <p class="warning warning">{error}</p>}
       </Card>
@@ -446,37 +464,43 @@ function AiImport(props: { date: ISODate; meal: string }) {
         <Card>
           <h2>{items.length} item{items.length === 1 ? '' : 's'} · {kcal(total.kcal)} kcal</h2>
           <div class="list">
-            {parsed.items.map((item, i) =>
+            {edited.map((item, i) =>
               removed.has(i) ? null : (
-                <div class="entry">
-                  <span class="entry-name">
-                    {label(item)}
-                    <span class="muted">
-                      {' '}· P {Math.round(item.nutrients.protein ?? 0)} · C {Math.round(item.nutrients.carbs ?? 0)} · F {Math.round(item.nutrients.fat ?? 0)} ·{' '}
-                      {Object.keys(item.nutrients).length} nutrients
-                    </span>
-                  </span>
-                  <span class="entry-kcal">{kcal(item.nutrients.kcal)}</span>
-                  <button class="icon-btn" aria-label={`Remove ${item.name}`} onClick={() => setRemoved(new Set([...removed, i]))}>×</button>
+                <div class="ai-item">
+                  <div class="entry">
+                    <button class="entry-name link-plain" onClick={() => setEditing(editing === i ? undefined : i)}
+                      aria-expanded={editing === i}>
+                      {item.name}
+                      <span class="muted">
+                        {' '}· {item.grams ? `${Math.round(item.grams)} g · ` : ''}P {Math.round(item.nutrients.protein ?? 0)} · C {Math.round(item.nutrients.carbs ?? 0)} · F {Math.round(item.nutrients.fat ?? 0)}
+                      </span>
+                      <span class="ai-edit-hint">{editing === i ? ' ▴' : ' ✎'}</span>
+                    </button>
+                    <span class="entry-kcal">{kcal(item.nutrients.kcal)}</span>
+                    <button class="icon-btn" aria-label={`Remove ${item.name}`} onClick={() => setRemoved(new Set([...removed, i]))}>×</button>
+                  </div>
+                  {editing === i && (
+                    <div class="ai-edit">
+                      <TextField label="Name" value={edits[i]?.name ?? item.name} onInput={(v) => setEdit(i, { name: v })} />
+                      <NumField label={parsed!.items[i]!.grams ? 'Grams you had (everything rescales)' : 'Weight of this'}
+                        value={edits[i]?.grams ?? (item.grams ? String(Math.round(item.grams * 10) / 10) : '')}
+                        onInput={(v) => setEdit(i, { grams: v })} suffix="g" />
+                    </div>
+                  )}
                 </div>
               ),
             )}
           </div>
           <NutrientBreakdown nutrients={total} targets={targets} title={items.length > 1 ? 'Vitamins, minerals and more (all items)' : undefined} />
           {parsed.warnings.map((w) => <p class="muted">{w}</p>)}
-          <p class="muted">
-            These are estimates. Check the portion sizes look right; they matter far more than anything else. You can edit
-            any item afterwards.
-          </p>
           <label class="check">
-            <input type="checkbox" checked={asOne} onChange={() => setAsOne(!asOne)} /> Add as one entry instead of separate items
+            <input type="checkbox" checked={asOne} onChange={() => setAsOne(!asOne)} /> Add as one entry
           </label>
           {asOne && <TextField label="Entry name" value={oneName} onInput={setOneName} placeholder="e.g. Chicken curry and rice" />}
           <label class="check">
-            <input type="checkbox" checked={asFoods} onChange={() => setAsFoods(!asFoods)} /> Save as foods, so you can change the
-            grams later and every nutrient adjusts (recommended)
+            <input type="checkbox" checked={asFoods} onChange={() => setAsFoods(!asFoods)} /> Save as foods (change grams later)
           </label>
-          <TextField label="Also save as a meal to reuse (optional)" value={saveAs} onInput={setSaveAs} placeholder="e.g. My chicken curry" />
+          <TextField label="Also save as a meal (optional)" value={saveAs} onInput={setSaveAs} placeholder="e.g. My chicken curry" />
           <button class="btn primary block" disabled={!items.length || saving} onClick={add}>
             Add {asOne ? '1 entry' : `${items.length} item${items.length === 1 ? '' : 's'}`} ({kcal(total.kcal)} kcal)
           </button>
@@ -484,4 +508,11 @@ function AiImport(props: { date: ISODate; meal: string }) {
       )}
     </>
   );
+}
+
+/** Every nutrient times `factor`. */
+function scaleBy(n: Nutrients, factor: number): Nutrients {
+  const out: Nutrients = {};
+  for (const [k, v] of Object.entries(n)) out[k as keyof Nutrients] = (v ?? 0) * factor;
+  return out;
 }

@@ -13,7 +13,7 @@ import { goBack, replace, useChanged, useLeaveGuard } from '../router';
 import { Card, Header, NumField, PasteButton, Segmented, TextField } from '../ui/components';
 import { kcal, parseNum } from '../ui/format';
 import { NutrientGroups, nutrientsFromText, nutrientText, rescaleText, type NutrientText } from '../ui/NutrientFields';
-import { foodPrompt, parseAiReply, type AiItem } from '../data/aiImport';
+import { parseAiReply, type AiItem } from '../data/aiImport';
 
 /** `foodId` = 'new' or an id. If date+meal are given, saving goes straight on to logging it. */
 export function FoodEditor(props: { foodId: string; date?: string; meal?: string; barcode?: string }) {
@@ -156,12 +156,6 @@ function FoodForm(props: {
       ) : (
         <Header title={existing ? 'Edit food' : 'New food'} back />
       )}
-      {!existing && (
-        <p class="muted">
-          Copy the numbers from the label. No label, or it's missing vitamins? Type the name, then use "Ask an AI" in the
-          Nutrition section to fill in the rest.
-        </p>
-      )}
       {existing?.source === 'off' && <p class="muted">From Open Food Facts. Your edits are kept on this phone only.</p>}
       {existing?.source === 'cofid' && (
         <p class="muted">From the UK food database (McCance and Widdowson's, CoFID). Your edits are kept on this phone only.</p>
@@ -269,7 +263,7 @@ function FoodForm(props: {
 }
 
 /**
- * "Missing vitamins? Ask an AI": copy a prompt for this food, paste the reply, and the
+ * "From AI" in the food editor: paste an AI reply and the
  * blank boxes are filled in. Boxes you've already filled (from the label) are kept.
  */
 function AiFill(props: {
@@ -280,10 +274,7 @@ function AiFill(props: {
 }) {
   const [reply, setReply] = useState('');
   const [msg, setMsg] = useState('');
-  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const box = useRef<HTMLTextAreaElement>(null);
-  const known = props.basisG > 0 ? nutrientsFromText(props.values, 100 / props.basisG) : {};
-  const prompt = foodPrompt(props.name.trim() || 'this food', props.brand.trim() || undefined, known);
 
   let parsed: AiItem | undefined;
   let error = '';
@@ -299,23 +290,9 @@ function AiFill(props: {
   const blanks = Object.keys(forBasis).filter((k) => !(props.values[k] ?? '').trim());
 
   return (
-    <details class="explainer">
-      <summary>No label, or missing vitamins? Ask an AI</summary>
-      <ol class="steps">
-        <li>
-          <button class="btn small" disabled={!props.name.trim()} onClick={async () => {
-            try { await navigator.clipboard.writeText(prompt); setCopied('yes'); } catch { setCopied('failed'); }
-          }}>{copied === 'yes' ? '✓ Prompt copied' : 'Copy the prompt'}</button>
-          {!props.name.trim() && <span class="muted"> (give the food a name first)</span>}
-        </li>
-        <li>Paste it into Claude, ChatGPT or another AI chat. It already includes the name and the label values you've typed.</li>
-        <li>Paste the AI's whole reply here:</li>
-      </ol>
-      {copied === 'failed' && (
-        <textarea class="ai-text" readOnly rows={6} value={prompt} onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
-      )}
-      <PasteButton onPaste={(t) => { setReply(t); setMsg(''); }} focusBox={() => box.current?.focus()} />
-      <textarea ref={box} class="ai-text" rows={4} value={reply} placeholder="Paste the reply here" aria-label="AI's reply"
+    <div class="field ai-fill">
+      <span class="field-label paste-label">From AI <PasteButton onPaste={(t) => { setReply(t); setMsg(''); }} focusBox={() => box.current?.focus()} /></span>
+      <textarea ref={box} class="ai-text" rows={2} value={reply} placeholder="Paste an AI reply" aria-label="AI's reply"
         onInput={(e) => { setReply((e.target as HTMLTextAreaElement).value); setMsg(''); }} />
       {error && <p class="warning warning">{error}</p>}
       {parsed && (
@@ -339,6 +316,6 @@ function AiFill(props: {
       )}
       {parsed && <p class="muted small-note">"Fill in" keeps what you've typed. "Replace all" overwrites it (you can undo).</p>}
       {msg && <p class="muted">{msg}</p>}
-    </details>
+    </div>
   );
 }

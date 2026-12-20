@@ -62,8 +62,8 @@ in **Settings**).
   [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
   `src/data/cofid-data.json` is generated from the official spreadsheet by `scripts/build-cofid.py`.
 - **Open Food Facts**: branded products and barcode lookups (Open Database Licence).
-- **AI estimates**: Add food → AI gives you a prompt to paste into any AI chat with a photo or description of a
-  meal; paste the reply back and every item is logged with all its nutrients. No API key needed.
+- **AI estimates**: Add food → AI: paste the reply from your own AI chat and every item is logged with all its
+  nutrients. Tap an item to shorten its name or change its grams (everything rescales). No API key needed.
 
 ## Handy features
 
@@ -84,9 +84,10 @@ in **Settings**).
   quick entry can be scaled with "Had more or less?".
 - **Create a food from anywhere you search**: "+ Create a new food" sits under the search box, including while
   building a saved meal or recipe, and the new food goes straight in without losing what you'd entered.
-- **Fill in a food's missing vitamins with AI**: in the food editor, "No label, or missing vitamins? Ask an AI" copies
-  a prompt with the food's name and label values; paste the reply, then "Fill in" the blank boxes only, or
-  "Replace all" with the AI's numbers (undo available).
+- **Fill in a food's missing vitamins with AI**: in the food editor, paste an AI reply into "From AI", then
+  "Fill in" the blank boxes only, or "Replace all" with the AI's numbers (undo available).
+- **Quick add from AI**: Quick add has a "From AI" paste box that fills in every number (several items are added
+  together).
 - **% of your day**: next to each vitamin, mineral, sugars, salt and so on (in the food editor, Quick add, a
   logged entry, the log screen and the AI tab), a small % shows how much of your daily target or limit that
   amount gives. Sugars use the 90 g label reference intake.

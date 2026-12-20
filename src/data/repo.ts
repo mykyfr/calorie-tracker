@@ -52,7 +52,7 @@ export class CoreRepo {
       meal,
       kind: 'food',
       refId: food.id,
-      name: food.brand ? `${food.name} (${food.brand})` : food.name,
+      name: entryName(food),
       amount: 'grams' in amount ? amount.grams : amount.count,
       unit: 'grams' in amount ? 'g' : 'serving',
       servingLabel: 'serving' in amount ? amount.serving.label : undefined,
@@ -367,7 +367,7 @@ export class Repo extends CoreRepo {
         const grams = serving ? serving.grams * e.amount : e.grams;
         await this.db.entries.update(e.id!, {
           grams,
-          name: food.brand ? `${food.name} (${food.brand})` : food.name,
+          name: entryName(food),
           nutrients: scaleNutrients(food.per100g, grams),
         });
         changed++;
@@ -487,3 +487,8 @@ export function withGrams(base: string, grams: number): string {
 
 /** The app's data actions. */
 export const repo = new Repo();
+
+/** A food's name in the diary: "Oats (Tesco)"; AI-estimated foods just use their name. */
+export function entryName(food: Pick<Food, 'name' | 'brand'>): string {
+  return food.brand && food.brand !== AI_BRAND ? `${food.name} (${food.brand})` : food.name;
+}

@@ -227,7 +227,7 @@ export function NutrientReport(props: { today: ISODate; settings: Settings }) {
             </p>
             <p>
               The estimate is weaker when the unlisted food is very different from the rest (say a big protein shake on
-              mostly fruit-and-veg days). Foods from the UK food database list nearly everything, and "Ask an AI" on a food
+              mostly fruit-and-veg days). Foods from the UK food database list nearly everything, and "From AI" on a food
               can fill in its vitamins.
             </p>
             <p>Taking a supplement? Add it as a food (e.g. "Multivitamin", 1 tablet) with the label's amounts, and log it.</p>
