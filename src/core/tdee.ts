@@ -51,7 +51,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { addDays, daysBetween, formatUK, type ISODate } from './dates';
+import { addDays, daysBetween, type ISODate } from './dates';
 import { cleanWeighIns, type WeighInPoint } from './trend';
 import { mean, robustLinearFit, variance, Z80, type XYW } from './stats';
 
@@ -146,6 +146,22 @@ export interface ObservedEstimate {
   periods: PeriodDiagnostics[];
 }
 
+/** What is still missing before your own data can be used. Only data from `countsFrom` on counts. */
+export interface DataProgress {
+  countsFrom: ISODate;
+  /** The latest goal's start, if days after it are being skipped to let water weight settle. */
+  settlingSince?: ISODate;
+  completeDays: number;
+  completeDaysNeeded: number;
+  weighIns: number;
+  weighInsNeeded: number;
+  /** Days between the first and last weigh-in that count. */
+  spanDays: number;
+  spanDaysNeeded: number;
+  /** Earliest day a weigh-in would make the span long enough. Unset if it's long enough already, or nothing counts yet. */
+  spanReachedOn?: ISODate;
+}
+
 export type Confidence = 'low' | 'medium' | 'high';
 
 export interface TdeeEstimate {
@@ -163,6 +179,8 @@ export interface TdeeEstimate {
   formula: { kcal: number; sd: number };
   /** Data-only estimate, if there was enough data. */
   observed?: ObservedEstimate;
+  /** Set only while there isn't enough data (no `observed`). */
+  progress?: DataProgress;
   /** Plain-English notes on what limited the estimate. */
   notes: string[];
 }
@@ -194,6 +212,11 @@ function weighInWeight(date: ISODate, tagsByDate: Map<ISODate, DayTag[]>): numbe
   return w;
 }
 
+/** Complete days in a range. A "complete" day with nothing logged is a slip of the thumb, not a fast: ignore it. */
+function usableDays(days: DayData[], from: ISODate, to: ISODate): DayData[] {
+  return days.filter((d) => d.complete && d.date >= from && d.date <= to && Number.isFinite(d.kcal) && d.kcal > 0);
+}
+
 /**
  * Estimate maintenance from one period with (roughly) steady intake.
  * Returns undefined if there isn't enough data in the period.
@@ -205,10 +228,7 @@ function estimatePeriod(
   tagsByDate: Map<ISODate, DayTag[]>,
   energyPerKg: number,
 ): PeriodDiagnostics | undefined {
-  const intakes = days
-    // A "complete" day with nothing logged is a slip of the thumb, not a fast: ignore it.
-    .filter((d) => d.complete && d.date >= from && d.date <= to && Number.isFinite(d.kcal) && d.kcal > 0)
-    .map((d) => d.kcal);
+  const intakes = usableDays(days, from, to).map((d) => d.kcal);
   const weights = weighIns.filter((w) => w.date >= from && w.date <= to);
 
   if (intakes.length < MIN_COMPLETE_DAYS || weights.length < MIN_WEIGH_INS) return undefined;
@@ -338,6 +358,37 @@ export function observedTdee(inputs: TdeeInputs): ObservedEstimate | undefined {
   };
 }
 
+/** How far the current period is from the minimum data `estimatePeriod` needs. */
+function dataProgress(inputs: TdeeInputs, { windowDays, settleDays }: TdeeConfig): DataProgress {
+  const { asOf } = inputs;
+  const lastChange = (inputs.phaseStarts ?? []).filter((p) => p <= asOf).sort().pop();
+  let countsFrom = addDays(asOf, -(windowDays - 1));
+  let settlingSince: ISODate | undefined;
+  if (lastChange !== undefined && addDays(lastChange, settleDays) > countsFrom) {
+    countsFrom = addDays(lastChange, settleDays);
+    if (settleDays > 0) settlingSince = lastChange;
+  }
+  const weights = cleanWeighIns(inputs.weighIns).filter((w) => w.date >= countsFrom && w.date <= asOf);
+  const first = weights[0]?.date;
+  const spanDays = first === undefined ? 0 : daysBetween(first, weights[weights.length - 1]!.date);
+  let spanReachedOn: ISODate | undefined;
+  if (first !== undefined && spanDays < MIN_WEIGH_IN_SPAN_DAYS) {
+    const target = addDays(first, MIN_WEIGH_IN_SPAN_DAYS);
+    spanReachedOn = target > asOf ? target : asOf;
+  }
+  return {
+    countsFrom,
+    settlingSince,
+    completeDays: usableDays(inputs.days, countsFrom, asOf).length,
+    completeDaysNeeded: MIN_COMPLETE_DAYS,
+    weighIns: weights.length,
+    weighInsNeeded: MIN_WEIGH_INS,
+    spanDays,
+    spanDaysNeeded: MIN_WEIGH_IN_SPAN_DAYS,
+    spanReachedOn,
+  };
+}
+
 /** The full estimate: formula blended with your data, with a range and confidence. */
 export function estimateTdee(inputs: TdeeInputs): TdeeEstimate {
   const config = { ...DEFAULT_TDEE_CONFIG, ...inputs.config };
@@ -348,26 +399,14 @@ export function estimateTdee(inputs: TdeeInputs): TdeeEstimate {
   let kcal: number;
   let sd: number;
   let dataWeight: number;
+  let progress: DataProgress | undefined;
 
   if (!observed) {
     kcal = formulaKcal;
     sd = formulaSd;
     dataWeight = 0;
-    const lastChange = [...(inputs.phaseStarts ?? [])].filter((p) => p <= asOf).sort().pop();
-    const countsFrom = lastChange !== undefined ? addDays(lastChange, config.settleDays) : undefined;
-    if (countsFrom !== undefined && countsFrom > asOf) {
-      notes.push(
-        `This is the formula estimate for now. The first ${config.settleDays} days after starting or changing a goal ` +
-          `are skipped, because eating more or less shifts water and glycogen weight at first, which isn't fat or ` +
-          `muscle. Your own data starts counting from ${formatUK(countsFrom)}, and takes over once there are ` +
-          `${MIN_COMPLETE_DAYS} complete days and ${MIN_WEIGH_INS} weigh-ins spread over a week after that.`,
-      );
-    } else {
-      notes.push(
-        `Not enough recent data yet. This is the formula estimate. The estimate switches to your own data once ` +
-          `there are at least ${MIN_COMPLETE_DAYS} complete days and ${MIN_WEIGH_INS} weigh-ins spread over a week.`,
-      );
-    }
+    progress = dataProgress(inputs, config);
+    notes.push('Your own data isn\'t being used yet, so this is the formula estimate.');
   } else {
     // The formula's uncertainty grows (quadratically) with the complete days actually used
     // in the data estimate, so data eases in gently at first and the formula fades to
@@ -394,6 +433,7 @@ export function estimateTdee(inputs: TdeeInputs): TdeeEstimate {
     dataWeight,
     formula: { kcal: formulaKcal, sd: formulaSd },
     observed,
+    progress,
     notes,
   };
 }

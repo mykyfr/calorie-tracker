@@ -4,6 +4,7 @@
  */
 import { useState } from 'preact/hooks';
 import { addDays, formatShortUK, formatUK, type ISODate } from '../core/dates';
+import type { DataProgress } from '../core/tdee';
 import { weeklySummaries } from '../core/summary';
 import { formatWeight, formatWeightChange } from '../core/units';
 import { db } from '../data/db';
@@ -24,6 +25,50 @@ export const RANGE_OPTIONS: { value: RangeDays; label: string }[] = [
   { value: '90', label: '90 days' },
   { value: '365', label: '1 year' },
 ];
+
+/** What's still needed before the estimate uses your own data, and what to do next. */
+function ProgressChecklist({ progress: p, today }: { progress: DataProgress; today: ISODate }) {
+  if (p.countsFrom > today) {
+    return (
+      <div class="data-progress">
+        <strong>Your data starts counting on {formatShortUK(p.countsFrom)}</strong>
+        <p class="muted">
+          You set your goal on {formatShortUK(p.settlingSince!)}. The days until then are skipped because water weight
+          shifts at first. After that you'll need {p.completeDaysNeeded} complete days and {p.weighInsNeeded} weigh-ins,
+          with at least {p.spanDaysNeeded} days between the first and last weigh-in.
+        </p>
+      </div>
+    );
+  }
+  const daysLeft = Math.max(0, p.completeDaysNeeded - p.completeDays);
+  const weighInsLeft = Math.max(0, p.weighInsNeeded - p.weighIns);
+  const spanOk = p.spanDays >= p.spanDaysNeeded;
+  const item = (done: boolean, text: string) => (
+    <li class={done ? 'done' : ''}><span aria-hidden="true">{done ? '✓' : '○'}</span><span>{text}{done ? '' : ' (not yet)'}</span></li>
+  );
+  const next: string[] = [];
+  if (daysLeft > 0) next.push(`Log and complete ${daysLeft} more ${daysLeft === 1 ? 'day' : 'days'}.`);
+  if (weighInsLeft > 0) next.push(`Weigh in on ${weighInsLeft} more ${weighInsLeft === 1 ? 'day' : 'days'}.`);
+  if (p.spanReachedOn) {
+    const when = p.spanReachedOn > today ? `on ${formatShortUK(p.spanReachedOn)} or later` : 'today or later';
+    next.push(weighInsLeft > 0 ? `Make sure one of those is ${when}.` : `Weigh in ${when}.`);
+  }
+  return (
+    <div class="data-progress">
+      <strong>Before your data is used</strong>
+      <ul>
+        {item(daysLeft === 0, `Complete days: ${p.completeDays}, need ${p.completeDaysNeeded}`)}
+        {item(weighInsLeft === 0, `Weigh-ins: ${p.weighIns}, need ${p.weighInsNeeded}`)}
+        {item(spanOk, `Days from first to last weigh-in: ${p.spanDays}, need ${p.spanDaysNeeded}`)}
+      </ul>
+      <p><strong>Next:</strong> {next.join(' ')}</p>
+      <p class="muted">
+        Counting from {formatShortUK(p.countsFrom)}.
+        {p.settlingSince && ` Earlier days are skipped because water weight shifts after you set a goal (${formatShortUK(p.settlingSince)}).`}
+      </p>
+    </div>
+  );
+}
 
 export function Insights(props: { today: ISODate; settings: Settings }) {
   const { today, settings } = props;
@@ -70,6 +115,7 @@ export function Insights(props: { today: ISODate; settings: Settings }) {
           formula ({kcal(e.formula.kcal)})
         </div>
         {e.notes.map((n) => <p class="muted">{n}</p>)}
+        {e.progress && <ProgressChecklist progress={e.progress} today={today} />}
       </Card>
 
       {goal && target && (

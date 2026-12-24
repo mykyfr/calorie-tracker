@@ -191,3 +191,37 @@ describe('audit fixes', () => {
     expect(same.kcal).toBeCloseTo(none.kcal, 6);
   });
 });
+
+describe('progress towards using your own data', () => {
+  const days = (from: number, to: number): DayData[] =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({ date: addDays(START, from + i), kcal: 2600, complete: true }));
+  const weigh = (...offsets: number[]): WeighInPoint[] => offsets.map((o) => ({ date: addDays(START, o), kg: 62 }));
+
+  it('counts only data after the settle days, and names the weigh-in day that is enough', () => {
+    // Goal on day 0, so days 0-6 are skipped. First weigh-in that counts is day 8.
+    const input = { days: days(0, 12), weighIns: weigh(1, 2, 3, 4, 5, 6, 8, 9, 10, 12), phaseStarts: [START] };
+    const est = estimateTdee(base({ ...input, asOf: addDays(START, 13) }));
+    expect(est.dataWeight).toBe(0);
+    expect(est.progress).toMatchObject({
+      countsFrom: addDays(START, 7), settlingSince: START,
+      completeDays: 6, weighIns: 4, spanDays: 4, spanReachedOn: addDays(START, 14),
+    });
+    // Weighing in on the promised day really does switch it on; the day before doesn't.
+    const withWeighIn = (o: number) =>
+      estimateTdee(base({ ...input, weighIns: [...input.weighIns, ...weigh(o)], asOf: addDays(START, o) }));
+    expect(withWeighIn(13).dataWeight).toBe(0);
+    expect(withWeighIn(14).dataWeight).toBeGreaterThan(0);
+    expect(withWeighIn(14).progress).toBeUndefined();
+  });
+
+  it('during the settle days, says when data starts counting', () => {
+    const est = estimateTdee(base({ asOf: addDays(START, 3), days: days(0, 3), weighIns: weigh(0, 1, 2, 3), phaseStarts: [START] }));
+    expect(est.progress).toMatchObject({ countsFrom: addDays(START, 7), completeDays: 0, weighIns: 0 });
+  });
+
+  it('with a gap in weigh-ins, the promised day is never in the past', () => {
+    const est = estimateTdee(base({ asOf: addDays(START, 15), days: days(0, 15), weighIns: weigh(0, 1, 2, 3) }));
+    expect(est.progress?.spanReachedOn).toBe(addDays(START, 15));
+    expect(est.progress?.settlingSince).toBeUndefined();
+  });
+});

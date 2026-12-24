@@ -63,6 +63,11 @@ button, input, select { font: inherit; color: inherit; }
 .datebar-caret { font-size: 0.7em; color: var(--muted); vertical-align: middle; }
 .datebar-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
 .pace { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 0.9rem; line-height: 1.4; }
+.data-progress { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--bg); font-size: 0.92rem; line-height: 1.4; }
+.data-progress ul { list-style: none; margin: 8px 0; padding: 0; }
+.data-progress li { display: flex; gap: 8px; padding: 2px 0; }
+.data-progress li.done { color: var(--good); }
+.data-progress p { margin: 6px 0 0; }
 .pace.good { color: var(--good); }
 .hint { margin: -4px 0 6px; }
 .datebar-title { font-weight: 700; font-size: 1.2rem; }
